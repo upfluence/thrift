@@ -54,6 +54,10 @@ func (p *TBufferedTransport) WriteContext(ctx Context) error {
 	return p.tp.WriteContext(ctx)
 }
 
+func (p *TBufferedTransport) ReadContext(ctx Context) error {
+	return ReadContext(p.tp, ctx)
+}
+
 func (p *TBufferedTransport) IsOpen() bool {
 	return p.tp.IsOpen()
 }

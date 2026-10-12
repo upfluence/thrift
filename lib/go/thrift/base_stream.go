@@ -7,6 +7,25 @@ import (
 	"sync"
 )
 
+// ReadContexter is implemented by the transports that are told, before each
+// message is read, the context of the read: it is a start of a message, so what
+// was left of the previous one is forgotten. It is called instead of
+// WriteContext, which belongs to the writes of a message. The transports
+// wrapping another one forward it with ReadContext.
+type ReadContexter interface {
+	ReadContext(ctx Context) error
+}
+
+// ReadContext hands the context of a read to t when it is a ReadContexter, with
+// WriteContext otherwise.
+func ReadContext(t TTransport, ctx Context) error {
+	if rc, ok := t.(ReadContexter); ok {
+		return rc.ReadContext(ctx)
+	}
+
+	return t.WriteContext(ctx)
+}
+
 type tBaseStream struct {
 	out TProtocol
 	in  TProtocol
@@ -109,7 +128,7 @@ func (bs *tBaseStream) readMessageBegin(ctx Context) (TMessageType, error) {
 	default:
 	}
 
-	if err := bs.in.Transport().WriteContext(ctx); err != nil {
+	if err := ReadContext(bs.in.Transport(), ctx); err != nil {
 		return 0, err
 	}
 

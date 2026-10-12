@@ -127,3 +127,8 @@ func (z *TZlibTransport) Write(p []byte) (int, error) {
 func (z *TZlibTransport) WriteContext(ctx Context) error {
 	return z.transport.WriteContext(ctx)
 }
+
+// ReadContext forwards the context to the underlying transport.
+func (z *TZlibTransport) ReadContext(ctx Context) error {
+	return ReadContext(z.transport, ctx)
+}
