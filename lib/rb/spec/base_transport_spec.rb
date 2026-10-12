@@ -74,6 +74,12 @@ describe 'BaseTransport' do
   end
 
   describe Thrift::BufferedTransport do
+    it "should tell the underlying transport that a message is about to be read" do
+      trans = double("Transport")
+      expect(trans).to receive(:next_message)
+      Thrift::BufferedTransport.new(trans).next_message
+    end
+
     it "should provide a to_s that describes the encapsulation" do
       trans = double("Transport")
       expect(trans).to receive(:to_s).and_return("mock")
@@ -156,6 +162,12 @@ describe 'BaseTransport' do
   end
 
   describe Thrift::FramedTransport do
+    it "should tell the underlying transport that a message is about to be read" do
+      trans = double("Transport")
+      expect(trans).to receive(:next_message)
+      Thrift::FramedTransport.new(trans).next_message
+    end
+
     before(:each) do
       @trans = double("Transport")
     end
