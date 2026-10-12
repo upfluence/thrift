@@ -54,6 +54,8 @@ func (p *TBufferedTransport) WriteContext(ctx Context) error {
 	return p.tp.WriteContext(ctx)
 }
 
+func (p *TBufferedTransport) wrappedTransport() TTransport { return p.tp }
+
 func (p *TBufferedTransport) IsOpen() bool {
 	return p.tp.IsOpen()
 }

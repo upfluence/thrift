@@ -298,6 +298,8 @@ func (t *THeaderTransport) WriteContext(ctx Context) error {
 	return t.transport.WriteContext(ctx)
 }
 
+func (t *THeaderTransport) wrappedTransport() TTransport { return t.transport }
+
 // ReadFrame tries to read the frame header, guess the client type, and handle
 // unframed clients.
 func (t *THeaderTransport) ReadFrame() error {

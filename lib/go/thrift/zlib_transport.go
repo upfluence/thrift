@@ -127,3 +127,5 @@ func (z *TZlibTransport) Write(p []byte) (int, error) {
 func (z *TZlibTransport) WriteContext(ctx Context) error {
 	return z.transport.WriteContext(ctx)
 }
+
+func (z *TZlibTransport) wrappedTransport() TTransport { return z.transport }

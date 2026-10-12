@@ -45,6 +45,8 @@ type tFramedTransportFactory struct {
 
 func (p *TFramedTransport) WriteContext(_ Context) error { return nil }
 
+func (p *TFramedTransport) wrappedTransport() TTransport { return p.transport }
+
 func NewTFramedTransportFactory(factory TTransportFactory) TTransportFactory {
 	return &tFramedTransportFactory{factory: factory, maxLength: DEFAULT_MAX_LENGTH}
 }
