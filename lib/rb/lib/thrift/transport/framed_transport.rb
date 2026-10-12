@@ -33,6 +33,10 @@ module Thrift
       @transport
     end
 
+    def next_message
+      @transport.next_message if @transport.respond_to?(:next_message)
+    end
+
     def open?
       @transport.open?
     end
