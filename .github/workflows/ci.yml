@@ -24,6 +24,7 @@ jobs:
           working-directory: lib/rb
       - name: Install dependencies
         run: |
+          sudo apt-get update
           sudo apt-get install -y \
             automake \
             bison \
@@ -99,7 +100,9 @@ jobs:
         uses: actions/checkout@v3
       - name: Install dependencies (ubuntu)
         if: startsWith(matrix.os, 'ubuntu')
-        run: sudo apt-get install -y libboost-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libboost-dev
       - name: Install dependencies (macos)
         if: startsWith(matrix.os, 'macos')
         run: |
