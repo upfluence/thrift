@@ -55,8 +55,8 @@ struct String {
   // maxLength, counted in unicode code points.
   2: optional i32          max_length;
   // pattern, a RE2 regular expression. It is searched, not matched: anchor it
-  // with ^ and $ to match the whole string, they never match at a line
-  // break. The m flag is not supported.
+  // with ^ and $ to match the whole string, they match at a line break only
+  // with the m flag.
   3: optional string       pattern;
   // format.
   4: optional Format       format;

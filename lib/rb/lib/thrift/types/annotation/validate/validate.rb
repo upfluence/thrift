@@ -100,7 +100,6 @@ module Thrift
   end
 end
 
-require 'thrift/types/annotation/validate/pattern'
 require 'thrift/types/annotation/validate/format'
 require 'thrift/types/annotation/validate/checker'
 require 'thrift/types/annotation/validate/struct_validator'

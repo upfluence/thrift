@@ -1,4 +1,5 @@
 require 'json'
+require 're2'
 
 module Thrift
   module Types
@@ -169,10 +170,13 @@ module Thrift
 
             private
 
+            # RE2 runs the patterns as the go library does.
             def compile_pattern(source, path)
-              Pattern.compile(source)
-            rescue InvalidDefinitionError => e
-              raise InvalidDefinitionError, "#{path}.pattern: #{e.message}"
+              pattern = RE2::Regexp.new(source, log_errors: false)
+
+              return pattern if pattern.ok?
+
+              raise InvalidDefinitionError, "#{path}.pattern: #{source.inspect}: #{pattern.error}"
             end
 
             def compile_format(format, path)
@@ -194,7 +198,7 @@ module Thrift
               if @max_length && length > @max_length
                 report.add('max_length', "must be at most #{@max_length} characters long")
               end
-              if @pattern && !@pattern.match?(text)
+              if @pattern && !@pattern.partial_match?(text)
                 report.add('pattern', "must match the pattern #{@pattern_source.inspect}")
               end
               report.add('format', "must be a valid #{@format_name}") if @format && !@format.call(text)

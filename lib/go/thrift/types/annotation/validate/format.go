@@ -4,14 +4,12 @@ package validate
 
 import (
 	"regexp"
-	"regexp/syntax"
-	"slices"
 	"strconv"
 	"strings"
 )
 
-// compilePattern compiles a String pattern. The m flag is rejected, the
-// ruby library anchoring ^ and $ to the whole string.
+// compilePattern compiles a String pattern, the ruby library running it
+// with RE2 as well.
 func compilePattern(s string) (*regexp.Regexp, error) {
 	re, err := regexp.Compile(s)
 
@@ -19,22 +17,7 @@ func compilePattern(s string) (*regexp.Regexp, error) {
 		return nil, invalidDefinition("%v", err)
 	}
 
-	// The pattern compiled, it parses.
-	tree, _ := syntax.Parse(s, syntax.Perl)
-
-	if hasLineAnchor(tree) {
-		return nil, invalidDefinition("%s: the m flag is not supported", quote(s))
-	}
-
 	return re, nil
-}
-
-func hasLineAnchor(re *syntax.Regexp) bool {
-	if re.Op == syntax.OpBeginLine || re.Op == syntax.OpEndLine {
-		return true
-	}
-
-	return slices.ContainsFunc(re.Sub, hasLineAnchor)
 }
 
 // The formats are checked by the same patterns in the ruby library.
