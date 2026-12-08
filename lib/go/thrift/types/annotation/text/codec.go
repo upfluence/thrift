@@ -1,3 +1,5 @@
+//go:build go1.22
+
 // Package text holds the text annotations, see types/annotation/text.thrift,
 // and encodes the annotated structs and enums as their text form. It accepts
 // and produces exactly the same texts as Thrift::Types::Annotation::Text of

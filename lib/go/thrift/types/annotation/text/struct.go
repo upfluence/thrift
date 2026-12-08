@@ -1,3 +1,5 @@
+//go:build go1.22
+
 package text
 
 import (
@@ -407,11 +409,6 @@ func fitsBits(i int64, bits int) bool {
 	return i >= -limit && i < limit
 }
 
-type structPtr[T any] interface {
-	*T
-	thrift.RegistrableStruct
-}
-
 var structDefinitionType = reflect.TypeFor[thrift.RegistrableStruct]()
 
 // reflectCodec binds a StructCodec to a generated struct type.
@@ -675,7 +672,14 @@ func MarshalStruct(v thrift.RegistrableStruct) (string, error) {
 }
 
 // UnmarshalStruct returns the struct of text form s.
-func UnmarshalStruct[T any, PT structPtr[T]](s string) (*T, error) {
+//
+// The constraint of PT is inlined on purpose: the module has no go.mod for
+// its consumers, so it is type checked as go1.16, and a named constraint
+// embedding *T is rejected even in a file declaring //go:build go1.22.
+func UnmarshalStruct[T any, PT interface {
+	*T
+	thrift.RegistrableStruct
+}](s string) (*T, error) {
 	var v T
 
 	if err := unmarshalStruct(s, reflect.ValueOf(&v).Elem()); err != nil {
