@@ -1,0 +1,356 @@
+{
+  "_comment": "Cases shared by the validators of lib/go and lib/rb, so both languages accept the same rules and report the same violations, in the same order. A rule is a Rule union, a format being named. A type is a kind (string, binary, bool, integer, double, enum, list, set, map or struct) with the enum name, the elem type of a list or a set, and the key and value types of a map. A map value is a list of [key, value] pairs. The messages differ, only the paths and the rules of the violations are checked.",
+  "enums": [
+    {
+      "name": "Type",
+      "values": [
+        {"name": "Company", "value": 0},
+        {"name": "Team", "value": 1},
+        {"name": "Legacy", "value": 2}
+      ]
+    }
+  ],
+  "patterns": [
+    {"pattern": "b", "matches": ["abc", "b"], "rejects": ["a", ""]},
+    {"pattern": "^[a-z]+$", "matches": ["abc"], "rejects": ["abc\ndef", "abc\n", "\nabc", "ABC", ""]},
+    {"pattern": "\\Aab\\z", "matches": ["ab"], "rejects": ["ab\n", "xab"]},
+    {"pattern": "(?i)abc", "matches": ["ABC", "aBc"], "rejects": ["ab"]},
+    {"pattern": "^(?i:a)b$", "matches": ["Ab"], "rejects": ["AB"]},
+    {"pattern": "^a.b$", "matches": ["axb"], "rejects": ["a\nb"]},
+    {"pattern": "^(?s)a.b$", "matches": ["a\nb"], "rejects": ["ab"]},
+    {"pattern": "^(?U)a+$", "matches": ["aaa"], "rejects": ["b"]},
+    {"pattern": "^a*?$", "matches": ["aaa", ""], "rejects": ["b"]},
+    {"pattern": "^x{2}?$", "matches": ["xx"], "rejects": ["x"]},
+    {"pattern": "^\\w+$", "matches": ["a_1"], "rejects": ["é", "a-b"]},
+    {"pattern": "^\\d+$", "matches": ["0123"], "rejects": ["٣"]},
+    {"pattern": "^\\s$", "matches": [" ", "\t", "\n"], "rejects": ["a"]},
+    {"pattern": "\\bx", "matches": ["éx", "a x"], "rejects": ["ax"]},
+    {"pattern": "^[[:alpha:]]+$", "matches": ["abc"], "rejects": ["é"]},
+    {"pattern": "^[[:^alpha:]]+$", "matches": ["é1"], "rejects": ["a"]},
+    {"pattern": "^\\p{L}+$", "matches": ["é", "abc"], "rejects": ["1"]},
+    {"pattern": "^\\pL\\PL$", "matches": ["é1"], "rejects": ["éé"]},
+    {"pattern": "^\\p{Greek}+$", "matches": ["αβ"], "rejects": ["ab"]},
+    {"pattern": "^a{,3}$", "matches": ["a{,3}"], "rejects": ["aa"]},
+    {"pattern": "^a{x}$", "matches": ["a{x}"], "rejects": ["a"]},
+    {"pattern": "^a{2,3}$", "matches": ["aa", "aaa"], "rejects": ["a", "aaaa"]},
+    {"pattern": "^a{2,}$", "matches": ["aaaa"], "rejects": ["a"]},
+    {"pattern": "^{}$", "matches": ["{}"], "rejects": [""]},
+    {"pattern": "^\\x{e9}\\x41$", "matches": ["éA"], "rejects": ["eA"]},
+    {"pattern": "^\\101\\0$", "matches": ["A\u0000"], "rejects": ["A"]},
+    {"pattern": "^[a[]+$", "matches": ["a[["], "rejects": ["b"]},
+    {"pattern": "^[]a]+$", "matches": ["]a"], "rejects": ["b"]},
+    {"pattern": "^[^]a]+$", "matches": ["b"], "rejects": ["]"]},
+    {"pattern": "^[a&&b]+$", "matches": ["a&b"], "rejects": ["c"]},
+    {"pattern": "^[\\d\\-z]+$", "matches": ["1-z"], "rejects": ["a"]},
+    {"pattern": "^[\\x{e9}-\\x{ea}]$", "matches": ["é"], "rejects": ["e"]},
+    {"pattern": "^\\Qa.b\\E$", "matches": ["a.b"], "rejects": ["axb"]},
+    {"pattern": "^\\Q[a]$", "matches": ["[a]$"], "rejects": ["a"]},
+    {"pattern": "^(?P<word>a+)$", "matches": ["aa"], "rejects": ["b"]},
+    {"pattern": "^(?<word>a+)$", "matches": ["aa"], "rejects": ["b"]},
+    {"pattern": "^(?:ab)+$", "matches": ["abab"], "rejects": ["aba"]},
+    {"pattern": "^a|b$", "matches": ["ax", "xb"], "rejects": ["xa"]},
+    {"pattern": "^\\.\\]\\}$", "matches": [".]}"], "rejects": ["x]}"]},
+    {"pattern": "^]}$", "matches": ["]}"], "rejects": [""]},
+    {"pattern": "^#a$", "matches": ["#a"], "rejects": ["a"]},
+    {"pattern": "(?=a)", "error": true},
+    {"pattern": "(?!a)", "error": true},
+    {"pattern": "(?<=a)b", "error": true},
+    {"pattern": "(?<!a)b", "error": true},
+    {"pattern": "(?>a)", "error": true},
+    {"pattern": "(?#a)", "error": true},
+    {"pattern": "(?x)a", "error": true},
+    {"pattern": "(?m)^a", "error": true},
+    {"pattern": "(a)\\1", "error": true},
+    {"pattern": "\\k<a>", "error": true},
+    {"pattern": "\\8", "error": true},
+    {"pattern": "a**", "error": true},
+    {"pattern": "a*+", "error": true},
+    {"pattern": "a++", "error": true},
+    {"pattern": "a*??", "error": true},
+    {"pattern": "a{2}{3}", "error": true},
+    {"pattern": "a{1001}", "error": true},
+    {"pattern": "a{2,1}", "error": true},
+    {"pattern": "\\Z", "error": true},
+    {"pattern": "\\h", "error": true},
+    {"pattern": "\\R", "error": true},
+    {"pattern": "\\e", "error": true},
+    {"pattern": "[\\b]", "error": true},
+    {"pattern": "[\\Q]\\E]", "error": true},
+    {"pattern": "(", "error": true},
+    {"pattern": ")", "error": true},
+    {"pattern": "[a", "error": true},
+    {"pattern": "*a", "error": true}
+  ],
+  "formats": [
+    {
+      "format": "Email",
+      "valid": ["bob@example.com", "a.b+c@sub.example.co", "x@localhost", "o'neil@example.com"],
+      "invalid": ["bob", "bob@", "@example.com", "bob@-example.com", "Bob <bob@example.com>", "bob@exa mple.com", "bób@example.com", "bob@example..com"]
+    },
+    {
+      "format": "URI",
+      "valid": ["https://example.com/a?b=c#d", "mailto:bob@example.com", "urn:isbn:0451450523", "http://[::1]:80/", "a:%20", "x+y.z-w:"],
+      "invalid": ["example.com", "/path", "1http://x", "http://exa mple.com", "http://x/%zz", "", "http://x/é", "http://x/<a>"]
+    },
+    {
+      "format": "UUID",
+      "valid": ["123e4567-e89b-12d3-a456-426614174000", "123E4567-E89B-12D3-A456-426614174000"],
+      "invalid": ["123e4567e89b12d3a456426614174000", "123e4567-e89b-12d3-a456-42661417400", "g23e4567-e89b-12d3-a456-426614174000", "{123e4567-e89b-12d3-a456-426614174000}"]
+    },
+    {
+      "format": "DateTime",
+      "valid": ["2024-01-31T12:00:00Z", "2024-02-29t23:59:59.123+05:30", "2024-01-31T00:00:00-00:00", "2024-01-31T12:00:00z", "0000-01-01T00:00:00Z"],
+      "invalid": ["2024-01-31", "2024-01-31T12:00:00", "2023-02-29T12:00:00Z", "2024-01-31T24:00:00Z", "2024-01-31T12:60:00Z", "2024-01-31T12:00:60Z", "2024-01-31T12:00:00+24:00", "2024-01-31T12:00:00+05:60", "2024-01-31 12:00:00Z", "2024-1-31T12:00:00Z", "2024-01-31T12:00:00.Z", "2024-01-31T12:00Z"]
+    },
+    {
+      "format": "Date",
+      "valid": ["2024-01-31", "2024-02-29", "2000-02-29", "2023-12-31"],
+      "invalid": ["2023-02-29", "1900-02-29", "2024-13-01", "2024-00-10", "2024-04-31", "2024-01-00", "2024-01-31T00:00:00Z", "24-01-31", "2024-1-31", "2024-01-31\n"]
+    },
+    {
+      "format": "Hostname",
+      "valid": ["example.com", "a", "xn--bcher-kva.example", "a-b.c-d", "123", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"],
+      "invalid": ["", "-a.com", "a-.com", "a..com", "a.com.", ".a.com", "a_b.com", "é.com", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    },
+    {
+      "format": "IPv4",
+      "valid": ["0.0.0.0", "255.255.255.255", "192.168.1.1"],
+      "invalid": ["256.0.0.1", "01.2.3.4", "1.2.3", "1.2.3.4.5", "1.2.3.4 ", "a.b.c.d", "", "1.2.3.-4"]
+    },
+    {
+      "format": "IPv6",
+      "valid": ["::", "::1", "1::", "2001:db8::1", "2001:0db8:0000:0000:0000:ff00:0042:8329", "::ffff:192.0.2.1", "1:2:3:4:5:6:7::", "1::8", "1:2:3:4:5:6:1.2.3.4", "FE80::1"],
+      "invalid": ["", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "1::2::3", "12345::", "1:::2", ":1:2:3:4:5:6:7", "1:2:3:4:5:6:7:", "fe80::1%eth0", "1.2.3.4", "::1.2.3.4:5", "1.2.3.4::", "1:2:3:4:5:6:7:1.2.3.4", "g::1", "1:2:3:4:5:6:7:8::", "::01.2.3.4"]
+    }
+  ],
+  "rules": [
+    {
+      "name": "string lengths",
+      "type": {"kind": "string"},
+      "rule": {"str": {"min_length": 2, "max_length": 3}},
+      "checks": [
+        {"have": "ab", "want": []},
+        {"have": "éé", "want": []},
+        {"have": "a", "want": [{"path": "", "rule": "str.min_length"}]},
+        {"have": "", "want": [{"path": "", "rule": "str.min_length"}]},
+        {"have": "abcd", "want": [{"path": "", "rule": "str.max_length"}]}
+      ]
+    },
+    {
+      "name": "string allowed",
+      "type": {"kind": "string"},
+      "rule": {"str": {"allowed": ["asc", "desc"]}},
+      "checks": [
+        {"have": "asc", "want": []},
+        {"have": "ASC", "want": [{"path": "", "rule": "str.allowed"}]}
+      ]
+    },
+    {
+      "name": "string rules in order",
+      "type": {"kind": "string"},
+      "rule": {"str": {"min_length": 10, "pattern": "^[a-z]+$", "format": "Email", "allowed": ["x"]}},
+      "checks": [
+        {"have": "B@", "want": [{"path": "", "rule": "str.min_length"}, {"path": "", "rule": "str.pattern"}, {"path": "", "rule": "str.format"}, {"path": "", "rule": "str.allowed"}]}
+      ]
+    },
+    {
+      "name": "string format",
+      "type": {"kind": "string"},
+      "rule": {"str": {"format": "UUID"}},
+      "checks": [
+        {"have": "123e4567-e89b-12d3-a456-426614174000", "want": []},
+        {"have": "123", "want": [{"path": "", "rule": "str.format"}]}
+      ]
+    },
+    {
+      "name": "integer bounds",
+      "type": {"kind": "integer"},
+      "rule": {"integer": {"minimum": 1, "maximum": 10, "multiple_of": 2}},
+      "checks": [
+        {"have": 4, "want": []},
+        {"have": 0, "want": [{"path": "", "rule": "integer.minimum"}]},
+        {"have": 3, "want": [{"path": "", "rule": "integer.multiple_of"}]},
+        {"have": 11, "want": [{"path": "", "rule": "integer.maximum"}, {"path": "", "rule": "integer.multiple_of"}]}
+      ]
+    },
+    {
+      "name": "negative integers",
+      "type": {"kind": "integer"},
+      "rule": {"integer": {"minimum": -10, "multiple_of": 5}},
+      "checks": [
+        {"have": -5, "want": []},
+        {"have": -15, "want": [{"path": "", "rule": "integer.minimum"}]},
+        {"have": -7, "want": [{"path": "", "rule": "integer.multiple_of"}]},
+        {"have": 9223372036854775807, "want": [{"path": "", "rule": "integer.multiple_of"}]}
+      ]
+    },
+    {
+      "name": "integer allowed",
+      "type": {"kind": "integer"},
+      "rule": {"integer": {"allowed": [1, 3]}},
+      "checks": [
+        {"have": 3, "want": []},
+        {"have": 2, "want": [{"path": "", "rule": "integer.allowed"}]}
+      ]
+    },
+    {
+      "name": "number bounds",
+      "type": {"kind": "double"},
+      "rule": {"number": {"minimum": 0.5, "maximum": 1234567.89, "multiple_of": 0.01}},
+      "checks": [
+        {"have": 0.5, "want": []},
+        {"have": 1, "want": []},
+        {"have": 1234567.89, "want": []},
+        {"have": 0.3, "want": [{"path": "", "rule": "number.minimum"}]},
+        {"have": 0.505, "want": [{"path": "", "rule": "number.multiple_of"}]},
+        {"have": 1234567.9, "want": [{"path": "", "rule": "number.maximum"}]}
+      ]
+    },
+    {
+      "name": "number decimal step",
+      "type": {"kind": "double"},
+      "rule": {"number": {"multiple_of": 0.1}},
+      "checks": [
+        {"have": 0.3, "want": []},
+        {"have": -0.7, "want": []},
+        {"have": 1e300, "want": []},
+        {"have": 0.35, "want": [{"path": "", "rule": "number.multiple_of"}]}
+      ]
+    },
+    {
+      "name": "enum defined and forbidden values",
+      "type": {"kind": "enum", "enum": "Type"},
+      "rule": {"enumeration": {"defined_only": true, "forbidden": [2]}},
+      "checks": [
+        {"have": 0, "want": []},
+        {"have": 2, "want": [{"path": "", "rule": "enumeration.forbidden"}]},
+        {"have": 5, "want": [{"path": "", "rule": "enumeration.defined_only"}]}
+      ]
+    },
+    {
+      "name": "enum allowed",
+      "type": {"kind": "enum", "enum": "Type"},
+      "rule": {"enumeration": {"allowed": [0, 1]}},
+      "checks": [
+        {"have": 1, "want": []},
+        {"have": 2, "want": [{"path": "", "rule": "enumeration.allowed"}]},
+        {"have": 7, "want": [{"path": "", "rule": "enumeration.allowed"}]}
+      ]
+    },
+    {
+      "name": "list",
+      "type": {"kind": "list", "elem": {"kind": "integer"}},
+      "rule": {"items": {"min_items": 1, "max_items": 3, "unique": true, "items": {"integer": {"minimum": 1}}}},
+      "checks": [
+        {"have": [1, 2, 3], "want": []},
+        {"have": [], "want": [{"path": "", "rule": "items.min_items"}]},
+        {"have": [1, 2, 3, 4], "want": [{"path": "", "rule": "items.max_items"}]},
+        {"have": [1, 1], "want": [{"path": "", "rule": "items.unique"}]},
+        {"have": [1, 0, -1], "want": [{"path": "[1]", "rule": "items.items.integer.minimum"}, {"path": "[2]", "rule": "items.items.integer.minimum"}]}
+      ]
+    },
+    {
+      "name": "unique strings, doubles and bools",
+      "type": {"kind": "list", "elem": {"kind": "double"}},
+      "rule": {"items": {"unique": true}},
+      "checks": [
+        {"have": [0.5, 1.5], "want": []},
+        {"have": [0.5, 0.5], "want": [{"path": "", "rule": "items.unique"}]}
+      ]
+    },
+    {
+      "name": "set",
+      "type": {"kind": "set", "elem": {"kind": "string"}},
+      "rule": {"items": {"unique": true, "max_items": 2, "items": {"str": {"format": "Hostname"}}}},
+      "checks": [
+        {"have": ["a.com", "b.com"], "want": []},
+        {"have": ["a.com", "-b", "c"], "want": [{"path": "", "rule": "items.max_items"}, {"path": "[1]", "rule": "items.items.str.format"}]}
+      ]
+    },
+    {
+      "name": "nested lists",
+      "type": {"kind": "list", "elem": {"kind": "list", "elem": {"kind": "integer"}}},
+      "rule": {"items": {"items": {"items": {"min_items": 1, "items": {"integer": {"maximum": 5}}}}}},
+      "checks": [
+        {"have": [[1], [2, 3]], "want": []},
+        {"have": [[1], [], [6, 7]], "want": [{"path": "[1]", "rule": "items.items.items.min_items"}, {"path": "[2][0]", "rule": "items.items.items.items.integer.maximum"}, {"path": "[2][1]", "rule": "items.items.items.items.integer.maximum"}]}
+      ]
+    },
+    {
+      "name": "list of enums",
+      "type": {"kind": "list", "elem": {"kind": "enum", "enum": "Type"}},
+      "rule": {"items": {"unique": true, "items": {"enumeration": {"defined_only": true}}}},
+      "checks": [
+        {"have": [0, 1], "want": []},
+        {"have": [0, 0, 9], "want": [{"path": "", "rule": "items.unique"}, {"path": "[2]", "rule": "items.items.enumeration.defined_only"}]}
+      ]
+    },
+    {
+      "name": "map",
+      "type": {"kind": "map", "key": {"kind": "string"}, "value": {"kind": "list", "elem": {"kind": "enum", "enum": "Type"}}},
+      "rule": {"entries": {"min_entries": 1, "max_entries": 2, "keys": {"str": {"min_length": 2}}, "values": {"items": {"min_items": 1, "items": {"enumeration": {"allowed": [0]}}}}}},
+      "checks": [
+        {"have": [["ab", [0]]], "want": []},
+        {"have": [], "want": [{"path": "", "rule": "entries.min_entries"}]},
+        {"have": [["ab", [0]], ["c", [1]], ["de", []]], "want": [{"path": "", "rule": "entries.max_entries"}, {"path": "[\"c\"]", "rule": "entries.keys.str.min_length"}, {"path": "[\"c\"][0]", "rule": "entries.values.items.items.enumeration.allowed"}, {"path": "[\"de\"]", "rule": "entries.values.items.min_items"}]}
+      ]
+    },
+    {
+      "name": "map with integer keys",
+      "type": {"kind": "map", "key": {"kind": "integer"}, "value": {"kind": "string"}},
+      "rule": {"entries": {"keys": {"integer": {"minimum": 0}}, "values": {"str": {"pattern": "^x"}}}},
+      "checks": [
+        {"have": [[1, "x"]], "want": []},
+        {"have": [[-1, "y"]], "want": [{"path": "[-1]", "rule": "entries.keys.integer.minimum"}, {"path": "[-1]", "rule": "entries.values.str.pattern"}]}
+      ]
+    },
+    {
+      "name": "quoted map keys",
+      "type": {"kind": "map", "key": {"kind": "string"}, "value": {"kind": "string"}},
+      "rule": {"entries": {"values": {"str": {"min_length": 1}}}},
+      "checks": [
+        {"have": [["a\"b\\c", ""]], "want": [{"path": "[\"a\\\"b\\\\c\"]", "rule": "entries.values.str.min_length"}]},
+        {"have": [["é<>&", ""]], "want": [{"path": "[\"é<>&\"]", "rule": "entries.values.str.min_length"}]}
+      ]
+    },
+    {
+      "name": "set without rule on its elements",
+      "type": {"kind": "set", "elem": {"kind": "struct"}},
+      "rule": {"items": {"min_items": 1}},
+      "checks": []
+    },
+    {"name": "rule on a mismatching type", "type": {"kind": "string"}, "rule": {"integer": {"minimum": 1}}, "error": true},
+    {"name": "string rule on a binary", "type": {"kind": "binary"}, "rule": {"str": {}}, "error": true},
+    {"name": "number rule on an integer", "type": {"kind": "integer"}, "rule": {"number": {}}, "error": true},
+    {"name": "integer rule on a double", "type": {"kind": "double"}, "rule": {"integer": {}}, "error": true},
+    {"name": "integer rule on an enum", "type": {"kind": "enum", "enum": "Type"}, "rule": {"integer": {}}, "error": true},
+    {"name": "enum rule on an integer", "type": {"kind": "integer"}, "rule": {"enumeration": {}}, "error": true},
+    {"name": "integer rule on a bool", "type": {"kind": "bool"}, "rule": {"integer": {}}, "error": true},
+    {"name": "list rule on a map", "type": {"kind": "map", "key": {"kind": "string"}, "value": {"kind": "string"}}, "rule": {"items": {}}, "error": true},
+    {"name": "map rule on a list", "type": {"kind": "list", "elem": {"kind": "string"}}, "rule": {"entries": {}}, "error": true},
+    {"name": "negative length", "type": {"kind": "string"}, "rule": {"str": {"min_length": -1}}, "error": true},
+    {"name": "inverted lengths", "type": {"kind": "string"}, "rule": {"str": {"min_length": 3, "max_length": 2}}, "error": true},
+    {"name": "empty allowed strings", "type": {"kind": "string"}, "rule": {"str": {"allowed": []}}, "error": true},
+    {"name": "invalid pattern", "type": {"kind": "string"}, "rule": {"str": {"pattern": "(?=a)"}}, "error": true},
+    {"name": "inverted integer bounds", "type": {"kind": "integer"}, "rule": {"integer": {"minimum": 2, "maximum": 1}}, "error": true},
+    {"name": "zero integer multiple", "type": {"kind": "integer"}, "rule": {"integer": {"multiple_of": 0}}, "error": true},
+    {"name": "negative integer multiple", "type": {"kind": "integer"}, "rule": {"integer": {"multiple_of": -2}}, "error": true},
+    {"name": "empty allowed integers", "type": {"kind": "integer"}, "rule": {"integer": {"allowed": []}}, "error": true},
+    {"name": "inverted number bounds", "type": {"kind": "double"}, "rule": {"number": {"minimum": 1.5, "maximum": 1}}, "error": true},
+    {"name": "negative number multiple", "type": {"kind": "double"}, "rule": {"number": {"multiple_of": -0.5}}, "error": true},
+    {"name": "undeclared allowed enum value", "type": {"kind": "enum", "enum": "Type"}, "rule": {"enumeration": {"allowed": [9]}}, "error": true},
+    {"name": "undeclared forbidden enum value", "type": {"kind": "enum", "enum": "Type"}, "rule": {"enumeration": {"forbidden": [9]}}, "error": true},
+    {"name": "empty allowed enum values", "type": {"kind": "enum", "enum": "Type"}, "rule": {"enumeration": {"allowed": []}}, "error": true},
+    {"name": "unique lists", "type": {"kind": "list", "elem": {"kind": "list", "elem": {"kind": "integer"}}}, "rule": {"items": {"unique": true}}, "error": true},
+    {"name": "unique structs", "type": {"kind": "list", "elem": {"kind": "struct"}}, "rule": {"items": {"unique": true}}, "error": true},
+    {"name": "unique binaries", "type": {"kind": "set", "elem": {"kind": "binary"}}, "rule": {"items": {"unique": true}}, "error": true},
+    {"name": "mismatching element rule", "type": {"kind": "list", "elem": {"kind": "integer"}}, "rule": {"items": {"items": {"str": {}}}}, "error": true},
+    {"name": "rule on struct elements", "type": {"kind": "list", "elem": {"kind": "struct"}}, "rule": {"items": {"items": {"integer": {}}}}, "error": true},
+    {"name": "empty Rule", "type": {"kind": "list", "elem": {"kind": "integer"}}, "rule": {"items": {"items": {}}}, "error": true},
+    {"name": "Rule setting two rules", "type": {"kind": "list", "elem": {"kind": "integer"}}, "rule": {"items": {"items": {"integer": {}, "number": {}}}}, "error": true},
+    {"name": "inverted item bounds", "type": {"kind": "list", "elem": {"kind": "integer"}}, "rule": {"items": {"min_items": 2, "max_items": 1}}, "error": true},
+    {"name": "mismatching key rule", "type": {"kind": "map", "key": {"kind": "string"}, "value": {"kind": "integer"}}, "rule": {"entries": {"keys": {"integer": {}}}}, "error": true},
+    {"name": "invalid value rule", "type": {"kind": "map", "key": {"kind": "string"}, "value": {"kind": "integer"}}, "rule": {"entries": {"values": {"integer": {"multiple_of": 0}}}}, "error": true},
+    {"name": "negative entry bound", "type": {"kind": "map", "key": {"kind": "string"}, "value": {"kind": "integer"}}, "rule": {"entries": {"max_entries": -1}}, "error": true}
+  ]
+}
