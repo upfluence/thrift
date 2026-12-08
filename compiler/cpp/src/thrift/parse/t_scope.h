@@ -32,6 +32,7 @@
 #include "thrift/parse/t_map.h"
 #include "thrift/parse/t_list.h"
 #include "thrift/parse/t_set.h"
+#include "thrift/parse/t_typedef.h"
 
 /**
  * This represents a variable scope used for looking up predefined types and
@@ -97,6 +98,18 @@ public:
   }
 
   void resolve_const_value(t_const_value* const_val, t_type* ttype) {
+    // Typedefs, including the forward ones of recursive types, are followed
+    // so the values they hold are resolved too.
+    while (ttype->is_typedef()) {
+      const t_type* aliased = ((t_typedef*)ttype)->find_type();
+
+      if (aliased == nullptr) {
+        break;
+      }
+
+      ttype = const_cast<t_type*>(aliased);
+    }
+
     if (ttype->is_map()) {
       const std::map<t_const_value*, t_const_value*, t_const_value::value_compare>& map = const_val->get_map();
       std::map<t_const_value*, t_const_value*, t_const_value::value_compare>::const_iterator v_iter;

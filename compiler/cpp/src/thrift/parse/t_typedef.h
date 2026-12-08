@@ -53,6 +53,12 @@ public:
 
   const t_type* get_type() const;
 
+  /**
+   * Returns the aliased type, nullptr for a forward typedef whose type is not
+   * declared yet.
+   */
+  const t_type* find_type() const;
+
   const std::string& get_symbolic() const { return symbolic_; }
 
   bool is_forward_typedef() const { return forward_; }

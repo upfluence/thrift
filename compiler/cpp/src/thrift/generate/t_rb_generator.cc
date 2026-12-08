@@ -26,6 +26,7 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <limits>
 
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -525,13 +526,24 @@ t_rb_ofstream& t_rb_generator::render_const_value(t_rb_ofstream& out,
     case t_base_type::TYPE_I64:
       out << value->get_integer();
       break;
-    case t_base_type::TYPE_DOUBLE:
+    case t_base_type::TYPE_DOUBLE: {
+      std::ostringstream rb_value;
+
       if (value->get_type() == t_const_value::CV_INTEGER) {
-        out << value->get_integer();
+        rb_value << value->get_integer();
       } else {
-        out << value->get_double();
+        rb_value.precision(std::numeric_limits<double>::digits10);
+        rb_value << value->get_double();
       }
+
+      // Without a dot or an exponent, ruby reads the value as an Integer.
+      if (rb_value.str().find_first_of(".e") == std::string::npos) {
+        rb_value << ".0";
+      }
+
+      out << rb_value.str();
       break;
+    }
     default:
       throw "compiler error: no const of base type " + t_base_type::t_base_name(tbase);
     }

@@ -1165,6 +1165,7 @@ string t_go_generator::render_const_value(t_type* type, t_const_value* value, co
       if (value->get_type() == t_const_value::CV_INTEGER) {
         out << value->get_integer();
       } else {
+        out.precision(std::numeric_limits<double>::digits10);
         out << value->get_double();
       }
     }
