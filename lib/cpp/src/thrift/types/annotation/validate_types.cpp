@@ -1326,4 +1326,265 @@ void Rule::printTo(std::ostream& out) const {
   out << ")";
 }
 
+
+Violation::~Violation() noexcept {
+}
+
+
+void Violation::__set_path(const std::string& val) {
+  this->path = val;
+}
+
+void Violation::__set_rule(const std::string& val) {
+  this->rule = val;
+}
+
+void Violation::__set_message(const std::string& val) {
+  this->message = val;
+}
+std::ostream& operator<<(std::ostream& out, const Violation& obj)
+{
+  obj.printTo(out);
+  return out;
+}
+
+
+uint32_t Violation::read(::apache::thrift::protocol::TProtocol* iprot) {
+
+  ::apache::thrift::protocol::TInputRecursionTracker tracker(*iprot);
+  uint32_t xfer = 0;
+  std::string fname;
+  ::apache::thrift::protocol::TType ftype;
+  int16_t fid;
+
+  xfer += iprot->readStructBegin(fname);
+
+  using ::apache::thrift::protocol::TProtocolException;
+
+  bool isset_path = false;
+  bool isset_rule = false;
+  bool isset_message = false;
+
+  while (true)
+  {
+    xfer += iprot->readFieldBegin(fname, ftype, fid);
+    if (ftype == ::apache::thrift::protocol::T_STOP) {
+      break;
+    }
+    switch (fid)
+    {
+      case 1:
+        if (ftype == ::apache::thrift::protocol::T_STRING) {
+          xfer += iprot->readString(this->path);
+          isset_path = true;
+        } else {
+          xfer += iprot->skip(ftype);
+        }
+        break;
+      case 2:
+        if (ftype == ::apache::thrift::protocol::T_STRING) {
+          xfer += iprot->readString(this->rule);
+          isset_rule = true;
+        } else {
+          xfer += iprot->skip(ftype);
+        }
+        break;
+      case 3:
+        if (ftype == ::apache::thrift::protocol::T_STRING) {
+          xfer += iprot->readString(this->message);
+          isset_message = true;
+        } else {
+          xfer += iprot->skip(ftype);
+        }
+        break;
+      default:
+        xfer += iprot->skip(ftype);
+        break;
+    }
+    xfer += iprot->readFieldEnd();
+  }
+
+  xfer += iprot->readStructEnd();
+
+  if (!isset_path)
+    throw TProtocolException(TProtocolException::INVALID_DATA);
+  if (!isset_rule)
+    throw TProtocolException(TProtocolException::INVALID_DATA);
+  if (!isset_message)
+    throw TProtocolException(TProtocolException::INVALID_DATA);
+  return xfer;
+}
+
+uint32_t Violation::write(::apache::thrift::protocol::TProtocol* oprot) const {
+  uint32_t xfer = 0;
+  ::apache::thrift::protocol::TOutputRecursionTracker tracker(*oprot);
+  xfer += oprot->writeStructBegin("Violation");
+
+  xfer += oprot->writeFieldBegin("path", ::apache::thrift::protocol::T_STRING, 1);
+  xfer += oprot->writeString(this->path);
+  xfer += oprot->writeFieldEnd();
+
+  xfer += oprot->writeFieldBegin("rule", ::apache::thrift::protocol::T_STRING, 2);
+  xfer += oprot->writeString(this->rule);
+  xfer += oprot->writeFieldEnd();
+
+  xfer += oprot->writeFieldBegin("message", ::apache::thrift::protocol::T_STRING, 3);
+  xfer += oprot->writeString(this->message);
+  xfer += oprot->writeFieldEnd();
+
+  xfer += oprot->writeFieldStop();
+  xfer += oprot->writeStructEnd();
+  return xfer;
+}
+
+void swap(Violation &a, Violation &b) {
+  using ::std::swap;
+  swap(a.path, b.path);
+  swap(a.rule, b.rule);
+  swap(a.message, b.message);
+}
+
+Violation::Violation(const Violation& other39) {
+  path = other39.path;
+  rule = other39.rule;
+  message = other39.message;
+}
+Violation& Violation::operator=(const Violation& other40) {
+  path = other40.path;
+  rule = other40.rule;
+  message = other40.message;
+  return *this;
+}
+void Violation::printTo(std::ostream& out) const {
+  using ::apache::thrift::to_string;
+  out << "Violation(";
+  out << "path=" << to_string(path);
+  out << ", " << "rule=" << to_string(rule);
+  out << ", " << "message=" << to_string(message);
+  out << ")";
+}
+
+
+ValidationError::~ValidationError() noexcept {
+}
+
+
+void ValidationError::__set_violations(const std::vector<Violation> & val) {
+  this->violations = val;
+}
+std::ostream& operator<<(std::ostream& out, const ValidationError& obj)
+{
+  obj.printTo(out);
+  return out;
+}
+
+
+uint32_t ValidationError::read(::apache::thrift::protocol::TProtocol* iprot) {
+
+  ::apache::thrift::protocol::TInputRecursionTracker tracker(*iprot);
+  uint32_t xfer = 0;
+  std::string fname;
+  ::apache::thrift::protocol::TType ftype;
+  int16_t fid;
+
+  xfer += iprot->readStructBegin(fname);
+
+  using ::apache::thrift::protocol::TProtocolException;
+
+  bool isset_violations = false;
+
+  while (true)
+  {
+    xfer += iprot->readFieldBegin(fname, ftype, fid);
+    if (ftype == ::apache::thrift::protocol::T_STOP) {
+      break;
+    }
+    switch (fid)
+    {
+      case 1:
+        if (ftype == ::apache::thrift::protocol::T_LIST) {
+          {
+            this->violations.clear();
+            uint32_t _size41;
+            ::apache::thrift::protocol::TType _etype44;
+            xfer += iprot->readListBegin(_etype44, _size41);
+            this->violations.resize(_size41);
+            uint32_t _i45;
+            for (_i45 = 0; _i45 < _size41; ++_i45)
+            {
+              xfer += this->violations[_i45].read(iprot);
+            }
+            xfer += iprot->readListEnd();
+          }
+          isset_violations = true;
+        } else {
+          xfer += iprot->skip(ftype);
+        }
+        break;
+      default:
+        xfer += iprot->skip(ftype);
+        break;
+    }
+    xfer += iprot->readFieldEnd();
+  }
+
+  xfer += iprot->readStructEnd();
+
+  if (!isset_violations)
+    throw TProtocolException(TProtocolException::INVALID_DATA);
+  return xfer;
+}
+
+uint32_t ValidationError::write(::apache::thrift::protocol::TProtocol* oprot) const {
+  uint32_t xfer = 0;
+  ::apache::thrift::protocol::TOutputRecursionTracker tracker(*oprot);
+  xfer += oprot->writeStructBegin("ValidationError");
+
+  xfer += oprot->writeFieldBegin("violations", ::apache::thrift::protocol::T_LIST, 1);
+  {
+    xfer += oprot->writeListBegin(::apache::thrift::protocol::T_STRUCT, static_cast<uint32_t>(this->violations.size()));
+    std::vector<Violation> ::const_iterator _iter46;
+    for (_iter46 = this->violations.begin(); _iter46 != this->violations.end(); ++_iter46)
+    {
+      xfer += (*_iter46).write(oprot);
+    }
+    xfer += oprot->writeListEnd();
+  }
+  xfer += oprot->writeFieldEnd();
+
+  xfer += oprot->writeFieldStop();
+  xfer += oprot->writeStructEnd();
+  return xfer;
+}
+
+void swap(ValidationError &a, ValidationError &b) {
+  using ::std::swap;
+  swap(a.violations, b.violations);
+}
+
+ValidationError::ValidationError(const ValidationError& other47) : TException() {
+  violations = other47.violations;
+}
+ValidationError& ValidationError::operator=(const ValidationError& other48) {
+  violations = other48.violations;
+  return *this;
+}
+void ValidationError::printTo(std::ostream& out) const {
+  using ::apache::thrift::to_string;
+  out << "ValidationError(";
+  out << "violations=" << to_string(violations);
+  out << ")";
+}
+
+const char* ValidationError::what() const noexcept {
+  try {
+    std::stringstream ss;
+    ss << "TException - service has thrown: " << *this;
+    this->thriftTExceptionMessageHolder_ = ss.str();
+    return this->thriftTExceptionMessageHolder_.c_str();
+  } catch (const std::exception&) {
+    return "TException - service has thrown: ValidationError";
+  }
+}
+
 }}} // namespace

@@ -54,6 +54,10 @@ class Map;
 
 class Rule;
 
+class Violation;
+
+class ValidationError;
+
 typedef struct _String__isset {
   _String__isset() : min_length(false), max_length(false), pattern(false), format(false), allowed(false) {}
   bool min_length :1;
@@ -537,6 +541,90 @@ class Rule : public virtual ::apache::thrift::TBase {
 void swap(Rule &a, Rule &b);
 
 std::ostream& operator<<(std::ostream& out, const Rule& obj);
+
+
+class Violation : public virtual ::apache::thrift::TBase {
+ public:
+
+  Violation(const Violation&);
+  Violation& operator=(const Violation&);
+  Violation() : path(), rule(), message() {
+  }
+
+  virtual ~Violation() noexcept;
+  std::string path;
+  std::string rule;
+  std::string message;
+
+  void __set_path(const std::string& val);
+
+  void __set_rule(const std::string& val);
+
+  void __set_message(const std::string& val);
+
+  bool operator == (const Violation & rhs) const
+  {
+    if (!(path == rhs.path))
+      return false;
+    if (!(rule == rhs.rule))
+      return false;
+    if (!(message == rhs.message))
+      return false;
+    return true;
+  }
+  bool operator != (const Violation &rhs) const {
+    return !(*this == rhs);
+  }
+
+  bool operator < (const Violation & ) const;
+
+  uint32_t read(::apache::thrift::protocol::TProtocol* iprot);
+  uint32_t write(::apache::thrift::protocol::TProtocol* oprot) const;
+
+  virtual void printTo(std::ostream& out) const;
+};
+
+void swap(Violation &a, Violation &b);
+
+std::ostream& operator<<(std::ostream& out, const Violation& obj);
+
+
+class ValidationError : public ::apache::thrift::TException {
+ public:
+
+  ValidationError(const ValidationError&);
+  ValidationError& operator=(const ValidationError&);
+  ValidationError() {
+  }
+
+  virtual ~ValidationError() noexcept;
+  std::vector<Violation>  violations;
+
+  void __set_violations(const std::vector<Violation> & val);
+
+  bool operator == (const ValidationError & rhs) const
+  {
+    if (!(violations == rhs.violations))
+      return false;
+    return true;
+  }
+  bool operator != (const ValidationError &rhs) const {
+    return !(*this == rhs);
+  }
+
+  bool operator < (const ValidationError & ) const;
+
+  uint32_t read(::apache::thrift::protocol::TProtocol* iprot);
+  uint32_t write(::apache::thrift::protocol::TProtocol* oprot) const;
+
+  virtual void printTo(std::ostream& out) const;
+  mutable std::string thriftTExceptionMessageHolder_;
+  const char* what() const noexcept;
+};
+
+void swap(ValidationError &a, ValidationError &b);
+
+std::ostream& operator<<(std::ostream& out, const ValidationError& obj);
 
 }}} // namespace
 

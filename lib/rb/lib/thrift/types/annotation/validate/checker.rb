@@ -123,7 +123,7 @@ module Thrift
           Report = ::Struct.new(:path, :rule, :violations) do
             # Reports the violation of key, a field of the rule.
             def add(key, message)
-              violations << Violation.new(path, "#{rule}.#{key}", message)
+              violations << Violation.new(path: path, rule: "#{rule}.#{key}", message: message)
             end
           end
 
@@ -147,7 +147,7 @@ module Thrift
             private
 
             def unexpected(value, path)
-              Violation.new(path, @rule, "unexpected #{value.class} value")
+              Violation.new(path: path, rule: @rule, message: "unexpected #{value.class} value")
             end
           end
 

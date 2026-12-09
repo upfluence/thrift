@@ -260,7 +260,7 @@ func compileTestRule(r *Rule, typ Type) (*Checker, error) {
 	)
 }
 
-func testViolations(vs []Violation) []testViolation {
+func testViolations(vs []*Violation) []testViolation {
 	res := make([]testViolation, len(vs))
 
 	for i, v := range vs {
@@ -382,7 +382,7 @@ func TestCheckUnexpectedValue(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]Violation{{Rule: "integer", Message: "unexpected int value"}},
+		[]*Violation{{Rule: "integer", Message: "unexpected int value"}},
 		c.Check(1),
 	)
 }

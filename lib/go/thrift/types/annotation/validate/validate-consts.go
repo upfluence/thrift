@@ -32,4 +32,6 @@ func init() {
 	thrift.RegisterStruct((*List)(nil))
 	thrift.RegisterStruct((*Map)(nil))
 	thrift.RegisterStruct((*Rule)(nil))
+	thrift.RegisterStruct((*Violation)(nil))
+	thrift.RegisterStruct((*ValidationError)(nil))
 }

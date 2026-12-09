@@ -161,7 +161,9 @@ describe Thrift::Types::Annotation::Validate do
     it 'reports unexpected values' do
       checker = validate.compile_field([validate::Integer.new], { kind: :integer })
 
-      expect(checker.check('1')).to eq([validate::Violation.new('', 'integer', 'unexpected String value')])
+      want = validate::Violation.new(path: '', rule: 'integer', message: 'unexpected String value')
+
+      expect(checker.check('1')).to eq([want])
     end
   end
 end

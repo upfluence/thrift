@@ -178,5 +178,9 @@ func TestValidationError(t *testing.T) {
 
 	require.ErrorIs(t, err, validate.ErrInvalid)
 	assert.False(t, errors.Is(err, validate.ErrInvalidDefinition))
-	assert.Equal(t, "validate: invalid value: id: must be greater than or equal to 1", err.Error())
+	assert.Equal(
+		t,
+		"ValidationError({violations: [Violation({path: id, rule: integer.minimum, message: must be greater than or equal to 1})]})",
+		err.Error(),
+	)
 }

@@ -137,3 +137,21 @@ union Rule {
   5: Map     entries;
   6: Enum    enumeration;
 }
+
+// Violation is a value breaking a rule.
+struct Violation {
+  // Locates the value from the validated struct: the field names joined by
+  // dots, the list indexes and the map keys in brackets, e.g. owners[2].id or
+  // labels["a"].
+  1: required string path;
+  // Locates the broken rule in its annotation: the keys of Rule joined by
+  // dots, e.g. integer.minimum or items.items.str.pattern.
+  2: required string rule;
+  // Describes the violation, e.g. "must be greater than or equal to 1".
+  3: required string message;
+}
+
+// ValidationError lists the violations of a struct, in field order.
+exception ValidationError {
+  1: required list<Violation> violations;
+}

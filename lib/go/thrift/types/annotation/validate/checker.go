@@ -94,7 +94,7 @@ type MapEntry struct {
 
 type checker interface {
 	// check appends the violations of v, located at path, to vs.
-	check(v any, path string, vs []Violation) []Violation
+	check(v any, path string, vs []*Violation) []*Violation
 }
 
 // Checker checks values against the rule of a field.
@@ -105,7 +105,7 @@ type Checker struct {
 // Check returns the violations of v, a value of the kind the rule was
 // compiled for. Their paths are relative to v, e.g. "[2]" for the third
 // element of a list.
-func (c *Checker) Check(v any) []Violation {
+func (c *Checker) Check(v any) []*Violation {
 	return c.c.check(v, "", nil)
 }
 
@@ -222,7 +222,7 @@ func checkBounds(rule, minKey, maxKey string, minV, maxV *int32) error {
 	return nil
 }
 
-func unexpected(path, rule string, v any) Violation {
+func unexpected(path, rule string, v any) *Violation {
 	return violation(path, rule, "unexpected %T value", v)
 }
 
@@ -230,7 +230,7 @@ func unexpected(path, rule string, v any) Violation {
 type report struct {
 	path string
 	rule string
-	vs   []Violation
+	vs   []*Violation
 }
 
 // add reports the violation of key, a field of the rule.
@@ -285,7 +285,7 @@ func compileString(r *String, t Type, rule string) (checker, error) {
 	return &c, nil
 }
 
-func (c *stringChecker) check(v any, path string, vs []Violation) []Violation {
+func (c *stringChecker) check(v any, path string, vs []*Violation) []*Violation {
 	s, ok := v.(string)
 
 	if !ok {
@@ -350,7 +350,7 @@ func compileInteger(r *Integer, t Type, rule string) (checker, error) {
 	}, nil
 }
 
-func (c *integerChecker) check(v any, path string, vs []Violation) []Violation {
+func (c *integerChecker) check(v any, path string, vs []*Violation) []*Violation {
 	i, ok := v.(int64)
 
 	if !ok {
@@ -424,7 +424,7 @@ func compileNumber(r *Number, t Type, rule string) (checker, error) {
 	}, nil
 }
 
-func (c *numberChecker) check(v any, path string, vs []Violation) []Violation {
+func (c *numberChecker) check(v any, path string, vs []*Violation) []*Violation {
 	f, ok := v.(float64)
 
 	if !ok {
@@ -509,7 +509,7 @@ func (c *enumChecker) checkDeclared(key string, vs []int64) error {
 	return nil
 }
 
-func (c *enumChecker) check(v any, path string, vs []Violation) []Violation {
+func (c *enumChecker) check(v any, path string, vs []*Violation) []*Violation {
 	i, ok := v.(int64)
 
 	if !ok {
@@ -587,7 +587,7 @@ func compileList(r *List, t Type, rule string) (checker, error) {
 	return &c, nil
 }
 
-func (c *listChecker) check(v any, path string, vs []Violation) []Violation {
+func (c *listChecker) check(v any, path string, vs []*Violation) []*Violation {
 	l, ok := v.([]any)
 
 	if !ok {
@@ -683,7 +683,7 @@ func compileMap(r *Map, t Type, rule string) (checker, error) {
 	return &c, nil
 }
 
-func (c *mapChecker) check(v any, path string, vs []Violation) []Violation {
+func (c *mapChecker) check(v any, path string, vs []*Violation) []*Violation {
 	entries, ok := v.([]MapEntry)
 
 	if !ok {

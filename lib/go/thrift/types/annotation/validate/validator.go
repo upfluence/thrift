@@ -9,7 +9,6 @@ package validate
 import (
 	"fmt"
 	"reflect"
-	"strings"
 
 	"github.com/upfluence/errors"
 
@@ -29,51 +28,8 @@ func invalidDefinition(msg string, args ...any) error {
 	return errors.Wrapf(ErrInvalidDefinition, msg, args...)
 }
 
-// Violation is a value breaking a rule.
-type Violation struct {
-	// Path locates the value from the validated struct: the field names
-	// joined by dots, the list indexes and the map keys in brackets, e.g.
-	// `owners[2].id` or `labels["a"]`.
-	Path string
-	// Rule locates the broken rule in its annotation: the keys of Rule
-	// joined by dots, e.g. "integer.minimum" or "items.items.str.pattern".
-	Rule string
-	// Message describes the violation, e.g. "must be at least 1".
-	Message string
-}
-
-func (v Violation) String() string {
-	if v.Path == "" {
-		return v.Message
-	}
-
-	return v.Path + ": " + v.Message
-}
-
-// ValidationError lists the violations of a struct, in field order. It
-// matches ErrInvalid.
-type ValidationError struct {
-	Violations []Violation
-}
-
-func (e *ValidationError) Error() string {
-	var b strings.Builder
-
-	b.WriteString("validate: invalid value: ")
-
-	for i, v := range e.Violations {
-		if i > 0 {
-			b.WriteString("; ")
-		}
-
-		b.WriteString(v.String())
-	}
-
-	return b.String()
-}
-
 // Is reports whether err is ErrInvalid.
-func (e *ValidationError) Is(err error) bool {
+func (p *ValidationError) Is(err error) bool {
 	return err == ErrInvalid //nolint:errorlint
 }
 
@@ -119,6 +75,6 @@ func CheckDefinition(v thrift.RegistrableStruct) error {
 	return err
 }
 
-func violation(path, rule, msg string, args ...any) Violation {
-	return Violation{Path: path, Rule: rule, Message: fmt.Sprintf(msg, args...)}
+func violation(path, rule, msg string, args ...any) *Violation {
+	return &Violation{Path: path, Rule: rule, Message: fmt.Sprintf(msg, args...)}
 }

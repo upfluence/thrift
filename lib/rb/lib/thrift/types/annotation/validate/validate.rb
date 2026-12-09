@@ -12,26 +12,22 @@ module Thrift
         # Raised when the validate annotations of a struct are invalid.
         class InvalidDefinitionError < Error; end
 
-        # Raised by validate! with the violations of a struct, in field
-        # order.
-        class ValidationError < Error
-          attr_reader :violations
-
-          def initialize(violations)
-            @violations = violations
-
-            super("validate: invalid value: #{violations.join('; ')}")
+        # A value breaking a rule, see types/annotation/validate.thrift.
+        class Violation
+          def to_s
+            path.empty? ? message : "#{path}: #{message}"
           end
         end
 
-        # A value breaking a rule. path locates the value from the validated
-        # struct: the field names joined by dots, the list indexes and the
-        # map keys in brackets, e.g. 'owners[2].id' or 'labels["a"]'. rule
-        # locates the broken rule in its annotation: the keys of Rule joined
-        # by dots, e.g. 'integer.minimum' or 'items.items.str.pattern'.
-        Violation = ::Struct.new(:path, :rule, :message) do
+        # Raised by validate! with the violations of a struct, in field
+        # order.
+        class ValidationError
+          def message
+            "validate: invalid value: #{Array(violations).join('; ')}"
+          end
+
           def to_s
-            path.empty? ? message : "#{path}: #{message}"
+            message
           end
         end
 
@@ -53,7 +49,7 @@ module Thrift
           def validate!(obj)
             violations = validate(obj)
 
-            raise ValidationError, violations unless violations.empty?
+            raise ValidationError.new(violations: violations) unless violations.empty?
 
             obj
           end
