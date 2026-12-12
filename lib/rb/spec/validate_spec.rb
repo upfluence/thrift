@@ -113,6 +113,11 @@ describe Thrift::Types::Annotation::Validate do
       expect(violations(validate, wrapper)).to eq([['owners["a"].id', 'integer.minimum']])
     end
 
+    it 'walks only the nested structs holding a rule' do
+      expect(validate.struct_validator(vt::Wrapper).fields.map(&:name)).to eq(['owners'])
+      expect(validate.struct_validator(vt::Plain).fields).to be_empty
+    end
+
     it 'rejects the objects that are not structs' do
       expect { validate.validate('a') }.to raise_error(validate::InvalidDefinitionError)
     end

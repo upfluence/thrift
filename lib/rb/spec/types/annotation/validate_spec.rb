@@ -165,5 +165,18 @@ describe Thrift::Types::Annotation::Validate do
 
       expect(checker.check('1')).to eq([want])
     end
+
+    it 'locates the violations from the given path' do
+      rule = validate::List.new(items: validate::Rule.new(integer: validate::Integer.new(minimum: 1)))
+      checker = validate.compile_field([rule], { kind: :list, elem: { kind: :integer } })
+
+      want = validate::Violation.new(
+        path:    'ids[1]',
+        rule:    'items.items.integer.minimum',
+        message: 'must be greater than or equal to 1'
+      )
+
+      expect(checker.check([1, 0], 'ids')).to eq([want])
+    end
   end
 end

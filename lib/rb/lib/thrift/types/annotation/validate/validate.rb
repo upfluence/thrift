@@ -31,7 +31,7 @@ module Thrift
           end
         end
 
-        @validators = {}
+        @validators = {}.freeze
         @mutex = Mutex.new
 
         class << self
@@ -41,7 +41,7 @@ module Thrift
           def validate(obj)
             return [] if obj.nil?
 
-            struct_validator(obj.class).validate(obj, '', [])
+            struct_validator(obj.class).validate(obj, Path.new, [])
           end
 
           # Returns obj, raises a ValidationError holding its violations if
@@ -79,16 +79,17 @@ module Thrift
             compiled = StructValidator::Compiler.new.compile(klass)
 
             # The validators are complete once the outermost one is. Invalid
-            # definitions are not cached, they raise on every call.
+            # definitions are not cached, they raise on every call. The cache
+            # is replaced, never mutated, so it is read without the lock.
             @mutex.synchronize do
-              compiled.each { |k, v| @validators[k] ||= v }
+              @validators = @validators.merge(compiled) { |_, cached, _| cached }.freeze
               @validators[klass]
             end
           end
 
           # @api private
           def cached_validator(klass)
-            @mutex.synchronize { @validators[klass] }
+            @validators[klass]
           end
         end
       end
@@ -97,5 +98,6 @@ module Thrift
 end
 
 require 'thrift/types/annotation/validate/format'
+require 'thrift/types/annotation/validate/path'
 require 'thrift/types/annotation/validate/checker'
 require 'thrift/types/annotation/validate/struct_validator'

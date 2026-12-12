@@ -119,14 +119,6 @@ module Thrift
             end
           end
 
-          # Report collects the violations of the value at path.
-          Report = ::Struct.new(:path, :rule, :violations) do
-            # Reports the violation of key, a field of the rule.
-            def add(key, message)
-              violations << Violation.new(path: path, rule: "#{rule}.#{key}", message: message)
-            end
-          end
-
           # Base checks a value against a rule. Checkers are shared between
           # threads, they hold no state once compiled.
           class Base
@@ -135,19 +127,26 @@ module Thrift
             end
 
             # Returns violations, with the ones of value, located at path,
-            # appended.
+            # appended. path is the text of the path, or a Path.
             def check(value, path = '', violations = [])
+              path = Path.new(path) if path.is_a?(::String)
+
               return violations << unexpected(value, path) unless accept?(value)
 
-              check_value(value, Report.new(path, @rule, violations))
+              check_value(value, path, violations)
 
               violations
             end
 
             private
 
+            # Reports the violation of key, a field of the rule.
+            def add(path, violations, key, message)
+              violations << Violation.new(path: path.to_s, rule: "#{@rule}.#{key}", message: message)
+            end
+
             def unexpected(value, path)
-              Violation.new(path: path, rule: @rule, message: "unexpected #{value.class} value")
+              Violation.new(path: path.to_s, rule: @rule, message: "unexpected #{value.class} value")
             end
           end
 
@@ -187,25 +186,25 @@ module Thrift
               value.is_a?(::String)
             end
 
-            def check_value(value, report)
+            def check_value(value, path, violations)
               text = Checker.utf8(value)
               text = text.scrub unless text.valid_encoding?
               length = text.length
 
               if @min_length && length < @min_length
-                report.add('min_length', "must be at least #{@min_length} characters long")
+                add(path, violations, 'min_length', "must be at least #{@min_length} characters long")
               end
               if @max_length && length > @max_length
-                report.add('max_length', "must be at most #{@max_length} characters long")
+                add(path, violations, 'max_length', "must be at most #{@max_length} characters long")
               end
               if @pattern && !@pattern.partial_match?(text)
-                report.add('pattern', "must match the pattern #{@pattern_source.inspect}")
+                add(path, violations, 'pattern', "must match the pattern #{@pattern_source.inspect}")
               end
-              report.add('format', "must be a valid #{@format_name}") if @format && !@format.call(text)
+              add(path, violations, 'format', "must be a valid #{@format_name}") if @format && !@format.call(text)
 
               return unless @allowed && !@allowed.include?(value)
 
-              report.add('allowed', "must be one of #{@allowed.map(&:inspect).join(', ')}")
+              add(path, violations, 'allowed', "must be one of #{@allowed.map(&:inspect).join(', ')}")
             end
           end
 
@@ -238,16 +237,20 @@ module Thrift
               value.is_a?(::Integer)
             end
 
-            def check_value(value, report)
-              report.add('minimum', "must be greater than or equal to #{@minimum}") if @minimum && value < @minimum
-              report.add('maximum', "must be less than or equal to #{@maximum}") if @maximum && value > @maximum
+            def check_value(value, path, violations)
+              if @minimum && value < @minimum
+                add(path, violations, 'minimum', "must be greater than or equal to #{@minimum}")
+              end
+              if @maximum && value > @maximum
+                add(path, violations, 'maximum', "must be less than or equal to #{@maximum}")
+              end
               if @multiple_of && !(value % @multiple_of).zero?
-                report.add('multiple_of', "must be a multiple of #{@multiple_of}")
+                add(path, violations, 'multiple_of', "must be a multiple of #{@multiple_of}")
               end
 
               return unless @allowed && !@allowed.include?(value)
 
-              report.add('allowed', "must be one of #{@allowed.join(', ')}")
+              add(path, violations, 'allowed', "must be one of #{@allowed.join(', ')}")
             end
           end
 
@@ -290,21 +293,21 @@ module Thrift
               value.is_a?(::Numeric)
             end
 
-            def check_value(value, report)
+            def check_value(value, path, violations)
               value = value.to_f
 
               # NaN fails every bound.
               if @minimum && !(value >= @minimum) # rubocop:disable Style/InverseMethods
-                report.add('minimum', "must be greater than or equal to #{Checker.format_float(@minimum)}")
+                add(path, violations, 'minimum', "must be greater than or equal to #{Checker.format_float(@minimum)}")
               end
 
               if @maximum && !(value <= @maximum) # rubocop:disable Style/InverseMethods
-                report.add('maximum', "must be less than or equal to #{Checker.format_float(@maximum)}")
+                add(path, violations, 'maximum', "must be less than or equal to #{Checker.format_float(@maximum)}")
               end
 
               return unless @multiple_of && !multiple?(value)
 
-              report.add('multiple_of', "must be a multiple of #{Checker.format_float(@multiple_of)}")
+              add(path, violations, 'multiple_of', "must be a multiple of #{Checker.format_float(@multiple_of)}")
             end
 
             def multiple?(value)
@@ -359,14 +362,16 @@ module Thrift
               value.is_a?(::Integer)
             end
 
-            def check_value(value, report)
-              report.add('defined_only', "must be a value of #{@name}") if @defined_only && !@names.key?(value)
-
-              if @allowed && !@allowed.include?(value)
-                report.add('allowed', "must be one of #{@allowed.map { |v| value_name(v) }.join(', ')}")
+            def check_value(value, path, violations)
+              if @defined_only && !@names.key?(value)
+                add(path, violations, 'defined_only', "must be a value of #{@name}")
               end
 
-              report.add('forbidden', "must not be #{value_name(value)}") if @forbidden&.include?(value)
+              if @allowed && !@allowed.include?(value)
+                add(path, violations, 'allowed', "must be one of #{@allowed.map { |v| value_name(v) }.join(', ')}")
+              end
+
+              add(path, violations, 'forbidden', "must not be #{value_name(value)}") if @forbidden&.include?(value)
             end
 
             def value_name(value)
@@ -404,18 +409,24 @@ module Thrift
               value.is_a?(::Array) || value.is_a?(::Set)
             end
 
-            def check_value(value, report)
+            def check_value(value, path, violations)
               list = value.to_a
 
               if @min_items && list.length < @min_items
-                report.add('min_items', "must have at least #{@min_items} items")
+                add(path, violations, 'min_items', "must have at least #{@min_items} items")
               end
-              report.add('max_items', "must have at most #{@max_items} items") if @max_items && list.length > @max_items
-              report.add('unique', 'must have unique items') if @unique && duplicates?(list)
+              if @max_items && list.length > @max_items
+                add(path, violations, 'max_items', "must have at most #{@max_items} items")
+              end
+              add(path, violations, 'unique', 'must have unique items') if @unique && duplicates?(list)
 
               return unless @items
 
-              list.each_with_index { |e, i| @items.check(e, "#{report.path}[#{i}]", report.violations) }
+              list.each_with_index do |e, i|
+                path.push(i)
+                @items.check(e, path, violations)
+                path.pop
+              end
             end
 
             def duplicates?(list)
@@ -450,20 +461,20 @@ module Thrift
               value.is_a?(::Hash)
             end
 
-            def check_value(value, report)
+            def check_value(value, path, violations)
               if @min_entries && value.length < @min_entries
-                report.add('min_entries', "must have at least #{@min_entries} entries")
+                add(path, violations, 'min_entries', "must have at least #{@min_entries} entries")
               end
 
               if @max_entries && value.length > @max_entries
-                report.add('max_entries', "must have at most #{@max_entries} entries")
+                add(path, violations, 'max_entries', "must have at most #{@max_entries} entries")
               end
 
               value.each do |k, v|
-                path = "#{report.path}[#{Checker.format_key(k)}]"
-
-                @keys&.check(k, path, report.violations)
-                @values&.check(v, path, report.violations)
+                path.push(Path::Key.new(k))
+                @keys&.check(k, path, violations)
+                @values&.check(v, path, violations)
+                path.pop
               end
             end
           end
