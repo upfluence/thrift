@@ -24,18 +24,19 @@ var caseFormats = map[Case]wordcase.Case{
 	Case_Identity:           wordcase.IdentityCase,
 }
 
-type enumValue struct {
-	name  string
-	value int64
-	// texts are the accepted text forms, the canonical one first.
-	texts []string
+// EnumValue is a value of an enum and its text forms.
+type EnumValue struct {
+	Name  string
+	Value int64
+	// Texts are the accepted text forms, the canonical one first.
+	Texts []string
 }
 
 // EnumCodec encodes the values of an enum as text, following its Name and
 // EnumFormat annotations.
 type EnumCodec struct {
 	name   string
-	values []enumValue
+	values []EnumValue
 
 	texts     map[int64]string
 	fromTexts map[string]int64
@@ -112,7 +113,7 @@ func compileEnum(def thrift.EnumDefinition) (*EnumCodec, error) {
 		codec.texts[v.Value] = texts[0]
 		codec.values = append(
 			codec.values,
-			enumValue{name: v.Name, value: v.Value, texts: texts},
+			EnumValue{Name: v.Name, Value: v.Value, Texts: texts},
 		)
 	}
 
@@ -180,6 +181,11 @@ func derivedText(v thrift.EnumValueDefinition, format *EnumFormat, caser wordcas
 	}
 
 	return caser.String(trimmed), nil
+}
+
+// Values returns the values of the enum, in declaration order.
+func (c *EnumCodec) Values() []EnumValue {
+	return slices.Clone(c.values)
 }
 
 // Format returns the text form of the value v.

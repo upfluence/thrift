@@ -86,7 +86,8 @@ func ReferencedFields(def thrift.StructDefinition) ([]string, error) {
 		return nil, errors.Wrapf(err, "struct %s", def.CanonicalName())
 	}
 
-	return p.Fields(), nil
+	// Not nil when the pattern has no field.
+	return append([]string{}, p.Fields()...), nil
 }
 
 // formatPattern returns the compiled Format pattern of def, nil when def has
@@ -226,13 +227,13 @@ func (c *StructCodec) validateSeparators() error {
 			}
 		case EnumField:
 			for _, v := range f.typ.Enum.values {
-				for _, t := range v.texts {
+				for _, t := range v.Texts {
 					if strings.Index(t+sep, sep) != len(t) {
 						return invalidDefinition(
 							"text %q of %s.%s conflicts with the separator %q",
 							t,
 							f.typ.Enum.name,
-							v.name,
+							v.Name,
 							sep,
 						)
 					}
@@ -242,6 +243,51 @@ func (c *StructCodec) validateSeparators() error {
 	}
 
 	return nil
+}
+
+// Segment is a part of the pattern of a StructCodec, once the patterns of
+// its struct fields are inlined: either a literal or an integer, string or
+// enum field.
+type Segment struct {
+	Literal string
+	// Path is the path of the field from the struct, e.g. ["entity", "id"]
+	// for the field id of the struct field entity.
+	Path []string
+	Type FieldType
+}
+
+// Name returns the name of the struct.
+func (c *StructCodec) Name() string {
+	return c.name
+}
+
+// Pattern returns the Format pattern of the struct, as declared.
+func (c *StructCodec) Pattern() string {
+	return c.pattern.String()
+}
+
+// Segments returns the segments of the pattern, the patterns of the struct
+// fields inlined, in pattern order. Two fields are never adjacent.
+func (c *StructCodec) Segments() []Segment {
+	var (
+		field int
+		res   []Segment
+	)
+
+	for _, seg := range c.pattern.Segments() {
+		if seg.Field == "" {
+			res = append(res, Segment{Literal: seg.Literal})
+
+			continue
+		}
+
+		f := c.fields[field]
+		field++
+
+		res = append(res, Segment{Path: slices.Clone(f.path), Type: f.typ})
+	}
+
+	return res
 }
 
 // Format returns the text form of the struct holding the values, keyed by

@@ -401,6 +401,7 @@ func TestReferencedFields(t *testing.T) {
 	}{
 		{name: "no Format"},
 		{name: "pattern", have: []thrift.RegistrableStruct{&Format{Pattern: "{a}:{b}"}}, want: []string{"a", "b"}},
+		{name: "pattern without field", have: []thrift.RegistrableStruct{&Format{Pattern: "a"}}, want: []string{}},
 		{
 			name:    "invalid pattern",
 			have:    []thrift.RegistrableStruct{&Format{Pattern: "{a}{b}"}},
