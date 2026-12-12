@@ -11,6 +11,7 @@ import (
 	"github.com/upfluence/thrift/lib/go/thrift"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/text"
 
+	"github.com/upfluence/thrift/lib/go/test/gen/textinvalidtest"
 	"github.com/upfluence/thrift/lib/go/test/gen/texttest"
 )
 
@@ -201,11 +202,11 @@ func TestTextValidate(t *testing.T) {
 		{name: "enum", have: texttest.Type_Company},
 		{name: "plain enum", have: texttest.Plain_FooBar},
 		{name: "no Format", have: &texttest.Unannotated{}, wantErr: text.ErrInvalidDefinition},
-		{name: "optional field", have: &texttest.OptionalField{}, wantErr: text.ErrInvalidDefinition},
-		{name: "union", have: &texttest.Union{}, wantErr: text.ErrInvalidDefinition},
+		{name: "optional field", have: &textinvalidtest.OptionalField{}, wantErr: text.ErrInvalidDefinition},
+		{name: "union", have: &textinvalidtest.Union{}, wantErr: text.ErrInvalidDefinition},
 		{
 			name:    "separator conflict",
-			have:    &texttest.SeparatorConflict{},
+			have:    &textinvalidtest.SeparatorConflict{},
 			wantErr: text.ErrInvalidDefinition,
 		},
 		{name: "struct value", have: texttest.Handle{}, wantErr: text.ErrInvalidDefinition},
@@ -250,12 +251,12 @@ func TestTextNestedStruct(t *testing.T) {
 		},
 		{
 			name:    "embedded struct without Format",
-			have:    &texttest.NestedUnannotated{},
+			have:    &textinvalidtest.NestedUnannotated{},
 			wantErr: text.ErrInvalidDefinition,
 		},
 		{
 			name:    "struct embedding itself",
-			have:    &texttest.Loop{},
+			have:    &textinvalidtest.Loop{},
 			wantErr: text.ErrInvalidDefinition,
 		},
 	} {

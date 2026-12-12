@@ -1,5 +1,6 @@
 // Types exercising the text codecs of the libraries, see
-// types/annotation/text.thrift.
+// types/annotation/text.thrift. The types with invalid annotations are
+// declared in TextInvalidTest.thrift.
 
 include "types/annotation/text.thrift"
 
@@ -48,22 +49,6 @@ struct Unannotated {
   1: required i64 id;
 }
 
-@text.Format{"pattern": "{id}"}
-struct OptionalField {
-  1: optional i64 id;
-}
-
-@text.Format{"pattern": "{id}"}
-union Union {
-  1: i64 id;
-}
-
-@text.Format{"pattern": "{type}_{entity_id}"}
-struct SeparatorConflict {
-  1: required Type type;
-  2: required i64  entity_id;
-}
-
 @text.Format{"pattern": "{owner}/{label}"}
 struct Labeled {
   1: required Ownership owner;
@@ -86,15 +71,4 @@ struct WithHandle {
 struct Node {
   1: required i64  id;
   2: optional Node child;
-}
-
-@text.Format{"pattern": "{id}:{child}"}
-struct Loop {
-  1: required i64  id;
-  2: required Loop child;
-}
-
-@text.Format{"pattern": "{plain}"}
-struct NestedUnannotated {
-  1: required Unannotated plain;
 }

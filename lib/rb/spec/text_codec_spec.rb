@@ -1,10 +1,13 @@
 require 'spec_helper'
 require 'texttest/text_test_types'
+require 'textinvalidtest/text_invalid_test_types'
 
-# Exercises the text codec through code generated from test/TextTest.thrift.
+# Exercises the text codec through code generated from test/TextTest.thrift
+# and test/TextInvalidTest.thrift.
 describe Thrift::Types::Annotation::Text do
   text = Thrift::Types::Annotation::Text
   tt = Texttest
+  ti = Textinvalidtest
 
   describe '.dump' do
     shared_examples 'a dumped struct' do |obj, want|
@@ -91,7 +94,7 @@ describe Thrift::Types::Annotation::Text do
 
     [tt::Handle, tt::Ownership, tt::Type, tt::Plain].each { |t| it_behaves_like 'a valid type', t }
 
-    [tt::Unannotated, tt::OptionalField, tt::Union, tt::SeparatorConflict, String, Comparable].each do |t|
+    [tt::Unannotated, ti::OptionalField, ti::Union, ti::SeparatorConflict, String, Comparable].each do |t|
       it_behaves_like 'an invalid type', t
     end
   end
@@ -137,7 +140,7 @@ describe Thrift::Types::Annotation::Text do
       expect { text.dump(tt::Labeled.new(label: 'x')) }.to raise_error(text::InvalidValueError)
     end
 
-    [tt::NestedUnannotated, tt::Loop].each do |klass|
+    [ti::NestedUnannotated, ti::Loop].each do |klass|
       it "rejects #{klass}" do
         expect { text.validate(klass) }.to raise_error(text::InvalidDefinitionError)
       end
