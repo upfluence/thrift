@@ -9,6 +9,7 @@ import (
 	"github.com/upfluence/thrift/lib/go/thrift"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/validate"
 
+	"github.com/upfluence/thrift/lib/go/test/gen/validateinvalidtest"
 	"github.com/upfluence/thrift/lib/go/test/gen/validatetest"
 )
 
@@ -146,10 +147,10 @@ func TestValidateInvalidDefinition(t *testing.T) {
 		name string
 		have thrift.RegistrableStruct
 	}{
-		{name: "rule on a mismatching type", have: &validatetest.Mismatch{}},
-		{name: "two rules on a field", have: &validatetest.Twice{}},
-		{name: "invalid nested struct", have: &validatetest.NestedMismatch{}},
-		{name: "unique structs", have: &validatetest.UniqueStructs{}},
+		{name: "rule on a mismatching type", have: &validateinvalidtest.Mismatch{}},
+		{name: "two rules on a field", have: &validateinvalidtest.Twice{}},
+		{name: "invalid nested struct", have: &validateinvalidtest.NestedMismatch{}},
+		{name: "unique structs", have: &validateinvalidtest.UniqueStructs{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			require.ErrorIs(t, validate.CheckDefinition(tt.have), validate.ErrInvalidDefinition)

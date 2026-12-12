@@ -1,7 +1,9 @@
 require 'spec_helper'
 require 'validatetest/validate_test_types'
+require 'validateinvalidtest/validate_invalid_test_types'
 
-# Exercises the validator through code generated from test/ValidateTest.thrift.
+# Exercises the validator through code generated from test/ValidateTest.thrift
+# and test/ValidateInvalidTest.thrift.
 describe Thrift::Types::Annotation::Validate do
   validate = Thrift::Types::Annotation::Validate
   vt = Validatetest
@@ -133,10 +135,10 @@ describe Thrift::Types::Annotation::Validate do
     end
 
     [
-      Validatetest::Mismatch,
-      Validatetest::Twice,
-      Validatetest::NestedMismatch,
-      Validatetest::UniqueStructs
+      Validateinvalidtest::Mismatch,
+      Validateinvalidtest::Twice,
+      Validateinvalidtest::NestedMismatch,
+      Validateinvalidtest::UniqueStructs
     ].each do |klass|
       it "rejects #{klass}" do
         expect { validate.check_definition(klass) }.to raise_error(validate::InvalidDefinitionError)

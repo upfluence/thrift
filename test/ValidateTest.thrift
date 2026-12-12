@@ -1,5 +1,6 @@
 // Types exercising the validators of the libraries, see
-// types/annotation/validate.thrift.
+// types/annotation/validate.thrift. The types with invalid annotations are
+// declared in ValidateInvalidTest.thrift.
 
 include "types/annotation/validate.thrift"
 
@@ -60,24 +61,4 @@ struct Node {
   1: required i64        value;
   2: optional Node       child;
   3: optional list<Node> children;
-}
-
-struct Mismatch {
-  @validate.Integer{"minimum": 1}
-  1: optional string name;
-}
-
-struct Twice {
-  @validate.Integer{"minimum": 1}
-  @validate.Integer{"maximum": 2}
-  1: optional i64 id;
-}
-
-struct NestedMismatch {
-  1: optional Mismatch inner;
-}
-
-struct UniqueStructs {
-  @validate.List{"unique": true}
-  1: optional list<Owner> owners;
 }

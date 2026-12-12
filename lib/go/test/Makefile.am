@@ -24,9 +24,10 @@ TEXTINCLUDETEST = $(top_srcdir)/test/TextIncludeTest.thrift
 TEXTFORMAT_PLUGIN = $(abs_builddir)/text-format-plugin
 TEXTFORMAT_ARGS = -plugin text-format=$(TEXTFORMAT_PLUGIN) -plugin-out text-format=.
 VALIDATETEST = $(top_srcdir)/test/ValidateTest.thrift
+VALIDATEINVALIDTEST = $(top_srcdir)/test/ValidateInvalidTest.thrift
 
 # Thrift for GO has problems with complex map keys: THRIFT-2063
-gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINCLUDETEST) $(VALIDATETEST) \
+gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINCLUDETEST) $(VALIDATETEST) $(VALIDATEINVALIDTEST) \
 			IncludesTest.thrift \
 			NamespacedTest.thrift \
 			MultiplexedProtocolTest.thrift \
@@ -82,6 +83,7 @@ gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINCLUDETEST) $(VALIDATET
 	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(TEXTFORMAT_ARGS) $(TEXTTEST)
 	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(TEXTFORMAT_ARGS) $(TEXTINCLUDETEST)
 	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(VALIDATETEST)
+	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(VALIDATEINVALIDTEST)
 	cp -r dontexportrwtest gen/
 	$(GO) mod tidy
 	touch gopath.stamp
