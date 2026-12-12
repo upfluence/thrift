@@ -62,3 +62,14 @@ struct Node {
   2: optional Node       child;
   3: optional list<Node> children;
 }
+
+struct Plain {
+  1: required i64 id;
+}
+
+// Wrapper reaches a rule through owner only.
+struct Wrapper {
+  1: optional Plain             plain;
+  2: optional list<Plain>       plains;
+  3: optional map<string, Owner> owners;
+}

@@ -120,6 +120,15 @@ func TestValidate(t *testing.T) {
 			want: []violation{{path: "uuid", rule: "str.format"}},
 		},
 		{
+			name: "structs holding no rule",
+			have: &validatetest.Wrapper{
+				Plain:  &validatetest.Plain{ID: 1},
+				Plains: []*validatetest.Plain{{ID: 2}},
+				Owners: map[string]*validatetest.Owner{"a": {ID: 0}},
+			},
+			want: []violation{{path: `owners["a"].id`, rule: "integer.minimum"}},
+		},
+		{
 			name: "recursive struct",
 			have: &validatetest.Node{
 				Value: -1,

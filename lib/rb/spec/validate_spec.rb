@@ -103,6 +103,16 @@ describe Thrift::Types::Annotation::Validate do
       )
     end
 
+    it 'validates the structs nested next to structs holding no rule' do
+      wrapper = vt::Wrapper.new(
+        plain:  vt::Plain.new(id: 1),
+        plains: [vt::Plain.new(id: 2)],
+        owners: { 'a' => vt::Owner.new(type: vt::Type::Team, id: 0) }
+      )
+
+      expect(violations(validate, wrapper)).to eq([['owners["a"].id', 'integer.minimum']])
+    end
+
     it 'rejects the objects that are not structs' do
       expect { validate.validate('a') }.to raise_error(validate::InvalidDefinitionError)
     end
