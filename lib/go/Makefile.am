@@ -50,6 +50,7 @@ gopath.stamp:
 
 check-local: gopath.stamp
 	cd $(abs_top_srcdir) && $(GO) test -race ./lib/go/thrift/...
+	cd $(abs_top_srcdir)/plugin/text-format && $(GO) test -race ./...
 
 clean-local:
 	$(RM) -rf pkg gopath.stamp $(top_srcdir)/go.mod $(top_srcdir)/go.sum
