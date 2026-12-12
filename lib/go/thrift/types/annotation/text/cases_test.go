@@ -155,31 +155,109 @@ func TestPattern(t *testing.T) {
 
 			for _, sc := range tt.Scans {
 				got, err := p.Scan(sc.Have)
+				gotSegments, errSegments := scanSegments(p, sc.Have)
 
 				if sc.Error {
 					require.ErrorIs(t, err, fstring.ErrMismatch, sc.Have)
+					require.ErrorIs(t, errSegments, ErrInvalidFormat, sc.Have)
 
 					continue
 				}
 
 				require.NoError(t, err, sc.Have)
+				require.NoError(t, errSegments, sc.Have)
 				assert.Equal(t, sc.Want, append([]string{}, got...), sc.Have)
+				assert.Equal(t, sc.Want, append([]string{}, gotSegments...), sc.Have)
 			}
 
 			for _, fc := range tt.Formats {
 				got, err := p.Append(nil, fc.Have)
+				gotSegments, errSegments := appendSegments(p, fc.Have)
 
 				if fc.Error {
 					require.ErrorIs(t, err, fstring.ErrAmbiguousValue, fc.Have)
+					require.ErrorIs(t, errSegments, ErrInvalidValue, fc.Have)
 
 					continue
 				}
 
 				require.NoError(t, err, fc.Have)
+				require.NoError(t, errSegments, fc.Have)
 				assert.Equal(t, fc.Want, string(got), fc.Have)
+				assert.Equal(t, fc.Want, string(gotSegments), fc.Have)
 			}
 		})
 	}
+}
+
+// scanSegments scans s with a Scanner, as the generated code does.
+func scanSegments(p *fstring.Pattern, s string) ([]string, error) {
+	var (
+		res  []string
+		segs = p.Segments()
+		sc   = NewScanner("S", p.String(), s)
+	)
+
+	for i, seg := range segs {
+		if seg.Field == "" {
+			// The literals following a field are consumed with it.
+			if i == 0 {
+				sc.Literal(seg.Literal)
+			}
+
+			continue
+		}
+
+		var sep string
+
+		if i+1 < len(segs) {
+			sep = segs[i+1].Literal
+		}
+
+		res = append(res, sc.Field(sep))
+	}
+
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+
+	return res, nil
+}
+
+// appendSegments formats the string values with AppendSeparator, as the
+// generated code does.
+func appendSegments(p *fstring.Pattern, values []string) ([]byte, error) {
+	var (
+		b     []byte
+		field int
+		segs  = p.Segments()
+	)
+
+	for i, seg := range segs {
+		if seg.Field == "" {
+			if i == 0 {
+				b = append(b, seg.Literal...)
+			}
+
+			continue
+		}
+
+		start := len(b)
+		b = append(b, values[field]...)
+		field++
+
+		if i+1 == len(segs) {
+			continue
+		}
+
+		var err error
+
+		if b, err = AppendSeparator(b, start, segs[i+1].Literal, "S", seg.Field); err != nil {
+			return nil, err
+		}
+	}
+
+	return b, nil
 }
 
 func (ec enumCase) definition(t *testing.T) thrift.EnumDefinition {

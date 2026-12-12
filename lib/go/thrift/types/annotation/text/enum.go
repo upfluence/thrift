@@ -193,7 +193,7 @@ func (c *EnumCodec) Format(v int64) (string, error) {
 	t, ok := c.texts[v]
 
 	if !ok {
-		return "", errors.Wrapf(ErrInvalidValue, "%s(%d)", c.name, v)
+		return "", InvalidEnumValue(c.name, v)
 	}
 
 	return t, nil
@@ -204,7 +204,7 @@ func (c *EnumCodec) Parse(s string) (int64, error) {
 	v, ok := c.fromTexts[s]
 
 	if !ok {
-		return 0, errors.Wrapf(ErrInvalidFormat, "invalid %s %q", c.name, s)
+		return 0, InvalidEnumText(c.name, s)
 	}
 
 	return v, nil
