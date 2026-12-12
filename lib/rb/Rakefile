@@ -55,6 +55,7 @@ namespace :'gen-rb' do
     sh "mkdir", "-p", "#{dir}/gen-rb"
     sh env, THRIFT, '--gen', 'rb:namespaced', '-out', "#{dir}/gen-rb", "../../test/TextTest.thrift"
     sh env, THRIFT, '--gen', 'rb:namespaced', '-out', "#{dir}/gen-rb", "../../test/TextInvalidTest.thrift"
+    sh env, THRIFT, '--gen', 'rb:namespaced', '-out', "#{dir}/gen-rb", "../../test/TextIncludeTest.thrift"
   end
 
   task :'benchmark' do

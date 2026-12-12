@@ -20,11 +20,12 @@
 THRIFTARGS = -out gen --gen go:package_prefix=github.com/upfluence/thrift/lib/go/test/gen/$(COMPILER_EXTRAFLAG)
 THRIFTTEST = $(top_srcdir)/test/ThriftTest.thrift
 TEXTTEST = $(top_srcdir)/test/TextTest.thrift
+TEXTINCLUDETEST = $(top_srcdir)/test/TextIncludeTest.thrift
 TEXTFORMAT_PLUGIN = $(abs_builddir)/text-format-plugin
 TEXTFORMAT_ARGS = -plugin text-format=$(TEXTFORMAT_PLUGIN) -plugin-out text-format=.
 
 # Thrift for GO has problems with complex map keys: THRIFT-2063
-gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) \
+gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINCLUDETEST) \
 			IncludesTest.thrift \
 			NamespacedTest.thrift \
 			MultiplexedProtocolTest.thrift \
@@ -76,6 +77,7 @@ gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) \
 	$(THRIFT) $(THRIFTARGS) ConflictNamespaceTestSuperThing.thrift
 	$(THRIFT) $(THRIFTARGS) ConflictNamespaceServiceTest.thrift
 	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(TEXTFORMAT_ARGS) $(TEXTTEST)
+	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(TEXTFORMAT_ARGS) $(TEXTINCLUDETEST)
 	cp -r dontexportrwtest gen/
 	$(GO) mod tidy
 	touch gopath.stamp

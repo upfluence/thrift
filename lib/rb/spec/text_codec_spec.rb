@@ -1,13 +1,15 @@
 require 'spec_helper'
 require 'texttest/text_test_types'
 require 'textinvalidtest/text_invalid_test_types'
+require 'textincludetest/text_include_test_types'
 
-# Exercises the text codec through code generated from test/TextTest.thrift
-# and test/TextInvalidTest.thrift.
+# Exercises the text codec through code generated from test/TextTest.thrift,
+# test/TextInvalidTest.thrift and test/TextIncludeTest.thrift.
 describe Thrift::Types::Annotation::Text do
   text = Thrift::Types::Annotation::Text
   tt = Texttest
   ti = Textinvalidtest
+  tn = Textincludetest
 
   describe '.dump' do
     shared_examples 'a dumped struct' do |obj, want|
@@ -154,6 +156,55 @@ describe Thrift::Types::Annotation::Text do
         tt::WithHandle.new(media: tt::MediaType::MediaYoutubeShort, id: 3)
       )
       expect(text.load(tt::Node, '4')).to eq(tt::Node.new(id: 4))
+    end
+  end
+
+  describe 'typedefs' do
+    let(:typed) { tn::Typed.new(kind: tt::Type::Team, id: 4, label: 'a#b') }
+
+    it 'encodes the typedef of an enum as the enum' do
+      expect(text.dump(typed)).to eq('team#4#a#b')
+      expect(text.load(tn::Typed, 'Team#4#a#b')).to eq(typed)
+    end
+
+    it 'rejects an unknown enum value' do
+      expect { text.dump(tn::Typed.new(kind: 42, id: 4, label: 'a')) }.to raise_error(text::InvalidValueError)
+    end
+
+    it 'rejects an unknown enum text' do
+      expect { text.load(tn::Typed, 'nope#1#a') }.to raise_error(text::InvalidFormatError)
+    end
+  end
+
+  describe 'structs of another program' do
+    let(:remote) do
+      tn::Remote.new(
+        wrapped: tt::Wrapped.new(
+          inner: tt::Labeled.new(owner: tt::Ownership.new(type: tt::Type::Company, entity_id: 1), label: 'x/y')
+        ),
+        handle:  tt::Handle.new(media: tt::MediaType::MediaTiktok, name: 'alice', shard: 2)
+      )
+    end
+
+    it 'embeds their text forms' do
+      expect(text.dump(remote)).to eq('<company:1/x/y>|tt/alice@{2}')
+      expect(text.load(tn::Remote, '<company:1/x/y>|tt/alice@{2}')).to eq(remote)
+    end
+
+    it 'rejects an overflowing integer' do
+      expect { text.load(tn::Remote, '<company:1/x/y>|tt/alice@{40000}') }.to raise_error(text::InvalidFormatError)
+    end
+
+    it 'rejects a missing nested struct' do
+      expect { text.dump(tn::Remote.new(wrapped: tt::Wrapped.new)) }.to raise_error(text::InvalidValueError)
+    end
+  end
+
+  describe 'pattern without field' do
+    it 'encodes the literal' do
+      expect(text.dump(tn::Constant.new(id: 1))).to eq('constant')
+      expect(text.load(tn::Constant, 'constant')).to eq(tn::Constant.new)
+      expect { text.load(tn::Constant, 'constant!') }.to raise_error(text::InvalidFormatError)
     end
   end
 end

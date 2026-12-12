@@ -170,6 +170,7 @@ EXTRA_DIST = \
 	ReuseObjects.thrift \
 	SmallTest.thrift \
 	StressTest.thrift \
+	TextIncludeTest.thrift \
 	TextInvalidTest.thrift \
 	TextTest.thrift \
 	TextTestCases.json \

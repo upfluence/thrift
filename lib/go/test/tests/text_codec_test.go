@@ -8,8 +8,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/upfluence/thrift/lib/go/thrift"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/text"
 
+	"github.com/upfluence/thrift/lib/go/test/gen/textincludetest"
 	"github.com/upfluence/thrift/lib/go/test/gen/texttest"
 )
 
@@ -272,6 +274,78 @@ func TestTextOmittedOptionalField(t *testing.T) {
 	assert.Equal(t, &texttest.Node{ID: 4}, node)
 }
 
+func TestTextTypedefs(t *testing.T) {
+	testMarshalStruct(
+		t,
+		[]marshalCase[textincludetest.Typed]{
+			{
+				name: "typedefs",
+				have: &textincludetest.Typed{Kind: textincludetest.Kind(texttest.Type_Team), ID: 4, Label: "a#b"},
+				want: "team#4#a#b",
+			},
+			{
+				name:    "unknown typedef enum value",
+				have:    &textincludetest.Typed{Kind: 42},
+				wantErr: text.ErrInvalidValue,
+			},
+		},
+	)
+
+	for _, tt := range []struct {
+		name    string
+		have    string
+		want    *textincludetest.Typed
+		wantErr error
+	}{
+		{
+			name: "typedefs",
+			have: "Team#-4#a#b",
+			want: &textincludetest.Typed{Kind: textincludetest.Kind(texttest.Type_Team), ID: -4, Label: "a#b"},
+		},
+		{name: "unknown typedef enum text", have: "nope#1#a", wantErr: text.ErrInvalidFormat},
+		{name: "invalid typedef integer", have: "team#a#a", wantErr: text.ErrInvalidFormat},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := text.UnmarshalStruct[textincludetest.Typed](tt.have)
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestTextOtherPackage(t *testing.T) {
+	remote := textincludetest.Remote{
+		Wrapped: &texttest.Wrapped{
+			Inner: &texttest.Labeled{
+				Owner: &texttest.Ownership{Type: texttest.Type_Company, EntityID: 1},
+				Label: "x/y",
+			},
+		},
+		Handle: &texttest.Handle{Media: texttest.MediaType_MediaTiktok, Name: "alice", Shard: 2},
+	}
+
+	testMarshalStruct(
+		t,
+		[]marshalCase[textincludetest.Remote]{
+			{name: "nested structs", have: &remote, want: "<company:1/x/y>|tt/alice@{2}"},
+			{
+				name:    "missing nested struct",
+				have:    &textincludetest.Remote{Wrapped: &texttest.Wrapped{}},
+				wantErr: text.ErrInvalidValue,
+			},
+		},
+	)
+
+	got, err := text.UnmarshalStruct[textincludetest.Remote]("<company:1/x/y>|tt/alice@{2}")
+
+	require.NoError(t, err)
+	assert.Equal(t, &remote, got)
+
+	_, err = text.UnmarshalStruct[textincludetest.Remote]("<company:1/x/y>|tt/alice@{40000}")
+	require.ErrorIs(t, err, text.ErrInvalidFormat)
+}
+
 var (
 	benchmarkOwnership = texttest.Ownership{Type: texttest.Type_PaypalAPI, EntityID: 42}
 	benchmarkWrapped   = texttest.Wrapped{
@@ -322,6 +396,21 @@ func BenchmarkTextEnum(b *testing.B) {
 			_, _ = text.UnmarshalEnum[texttest.Type]("Type_Team")
 		}
 	})
+}
+
+func TestTextPatternWithoutField(t *testing.T) {
+	s, err := text.MarshalStruct(&textincludetest.Constant{ID: thrift.Int64Ptr(1)})
+
+	require.NoError(t, err)
+	assert.Equal(t, "constant", s)
+
+	got, err := text.UnmarshalStruct[textincludetest.Constant]("constant")
+
+	require.NoError(t, err)
+	assert.Equal(t, &textincludetest.Constant{}, got)
+
+	_, err = text.UnmarshalStruct[textincludetest.Constant]("constant!")
+	require.ErrorIs(t, err, text.ErrInvalidFormat)
 }
 
 func TestTextParseTextFormInvalid(t *testing.T) {
