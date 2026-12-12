@@ -231,7 +231,7 @@ func convertValue(t *testing.T, v any, typ Type) any {
 }
 
 // compileRule compiles r, a Rule holding the annotation of a field.
-func compileTestRule(r *Rule, typ Type) (*Checker, error) {
+func compileTestRule(r *Rule, typ Type) (Checker[any], error) {
 	var a thrift.RegistrableStruct
 
 	switch {
@@ -260,6 +260,10 @@ func compileTestRule(r *Rule, typ Type) (*Checker, error) {
 	)
 }
 
+func check(c Checker[any], v any) []*Violation {
+	return c.AppendViolations(v, Path{}, nil)
+}
+
 func testViolations(vs []*Violation) []testViolation {
 	res := make([]testViolation, len(vs))
 
@@ -284,11 +288,11 @@ func TestPatterns(t *testing.T) {
 			require.NoError(t, err)
 
 			for _, s := range tt.Matches {
-				assert.Empty(t, c.Check(s), s)
+				assert.Empty(t, check(c, s), s)
 			}
 
 			for _, s := range tt.Rejects {
-				assert.Equal(t, []testViolation{{Rule: "str.pattern"}}, testViolations(c.Check(s)), s)
+				assert.Equal(t, []testViolation{{Rule: "str.pattern"}}, testViolations(check(c, s)), s)
 			}
 		})
 	}
@@ -304,11 +308,11 @@ func TestFormats(t *testing.T) {
 			require.NoError(t, err)
 
 			for _, s := range tt.Valid {
-				assert.Empty(t, c.Check(s), s)
+				assert.Empty(t, check(c, s), s)
 			}
 
 			for _, s := range tt.Invalid {
-				assert.Equal(t, []testViolation{{Rule: "str.format"}}, testViolations(c.Check(s)), s)
+				assert.Equal(t, []testViolation{{Rule: "str.format"}}, testViolations(check(c, s)), s)
 			}
 		})
 	}
@@ -332,7 +336,7 @@ func TestRules(t *testing.T) {
 			require.NoError(t, err)
 
 			for _, ck := range tt.Checks {
-				got := c.Check(decodeValue(t, ck.Have, *typ))
+				got := check(c, decodeValue(t, ck.Have, *typ))
 
 				assert.Equal(t, append([]testViolation{}, ck.Want...), testViolations(got), string(ck.Have))
 			}
@@ -383,6 +387,6 @@ func TestCheckUnexpectedValue(t *testing.T) {
 	assert.Equal(
 		t,
 		[]*Violation{{Rule: "integer", Message: "unexpected int value"}},
-		c.Check(1),
+		check(c, 1),
 	)
 }

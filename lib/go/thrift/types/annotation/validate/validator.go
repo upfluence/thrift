@@ -7,7 +7,6 @@
 package validate
 
 import (
-	"fmt"
 	"reflect"
 
 	"github.com/upfluence/errors"
@@ -54,7 +53,7 @@ func Validate(v thrift.RegistrableStruct) error {
 		return nil
 	}
 
-	if vs := sv.validate(rv.Elem(), "", nil); len(vs) > 0 {
+	if vs := sv.validate(rv.Elem(), Path{}, nil); len(vs) > 0 {
 		return &ValidationError{Violations: vs}
 	}
 
@@ -73,8 +72,4 @@ func CheckDefinition(v thrift.RegistrableStruct) error {
 	_, err := structValidatorOf(t.Elem())
 
 	return err
-}
-
-func violation(path, rule, msg string, args ...any) *Violation {
-	return &Violation{Path: path, Rule: rule, Message: fmt.Sprintf(msg, args...)}
 }

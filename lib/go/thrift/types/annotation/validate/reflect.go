@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -35,12 +34,12 @@ type fieldValidator struct {
 	optional bool
 	typ      Type
 	// checker checks the rule of the field, nil without rule.
-	checker checker
+	checker Checker[any]
 	// walker validates the structs nested in the field, nil without any.
 	walker walker
 }
 
-func (sv *structValidator) validate(rv reflect.Value, path string, vs []*Violation) []*Violation {
+func (sv *structValidator) validate(rv reflect.Value, path Path, vs []*Violation) []*Violation {
 	for _, f := range sv.fields {
 		fv := rv.Field(f.index)
 
@@ -48,14 +47,10 @@ func (sv *structValidator) validate(rv reflect.Value, path string, vs []*Violati
 			continue
 		}
 
-		p := f.name
-
-		if path != "" {
-			p = path + "." + f.name
-		}
+		p := path.Field(f.name)
 
 		if f.checker != nil {
-			vs = f.checker.check(genericValue(fv, f.typ), p, vs)
+			vs = f.checker.AppendViolations(genericValue(fv, f.typ), p, vs)
 		}
 
 		if f.walker != nil {
@@ -77,14 +72,14 @@ func isNil(rv reflect.Value) bool {
 
 // walker validates the structs nested in a go value.
 type walker interface {
-	walk(rv reflect.Value, path string, vs []*Violation) []*Violation
+	walk(rv reflect.Value, path Path, vs []*Violation) []*Violation
 }
 
 type structWalker struct {
 	sv *structValidator
 }
 
-func (w structWalker) walk(rv reflect.Value, path string, vs []*Violation) []*Violation {
+func (w structWalker) walk(rv reflect.Value, path Path, vs []*Violation) []*Violation {
 	if rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return vs
@@ -100,9 +95,9 @@ type listWalker struct {
 	elem walker
 }
 
-func (w listWalker) walk(rv reflect.Value, path string, vs []*Violation) []*Violation {
+func (w listWalker) walk(rv reflect.Value, path Path, vs []*Violation) []*Violation {
 	for i := range rv.Len() {
-		vs = w.elem.walk(rv.Index(i), path+"["+strconv.Itoa(i)+"]", vs)
+		vs = w.elem.walk(rv.Index(i), path.Index(i), vs)
 	}
 
 	return vs
@@ -114,9 +109,9 @@ type mapWalker struct {
 	typ   Type
 }
 
-func (w mapWalker) walk(rv reflect.Value, path string, vs []*Violation) []*Violation {
+func (w mapWalker) walk(rv reflect.Value, path Path, vs []*Violation) []*Violation {
 	for _, k := range sortedKeys(rv, *w.typ.Key) {
-		p := path + "[" + formatKey(genericValue(k, *w.typ.Key)) + "]"
+		p := path.Key(formatKey(genericValue(k, *w.typ.Key)))
 
 		if w.key != nil {
 			vs = w.key.walk(k, p, vs)
