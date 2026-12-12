@@ -4,12 +4,14 @@
 // and encodes the annotated structs and enums as their text form. It accepts
 // and produces exactly the same texts as Thrift::Types::Annotation::Text of
 // the ruby library.
+//
+// The text form of the generated types is implemented by the code generated
+// by the text-format plugin, see plugin/text-format: the codecs of this
+// package validate the annotations when generating the code, and the
+// wrappers Enum and Struct only accept the types it was generated for.
 package text
 
 import (
-	"reflect"
-	"sync"
-
 	"github.com/upfluence/errors"
 
 	"github.com/upfluence/thrift/lib/go/thrift"
@@ -25,8 +27,46 @@ var (
 	ErrInvalidValue = errors.New("text: invalid value")
 )
 
+// GeneratedEnum is implemented by the enums the text-format plugin generated
+// the text form of. Their pointers implement TextFormParser.
+type GeneratedEnum interface {
+	~int64
+
+	// TextForm returns the text form of the value.
+	TextForm() (string, error)
+}
+
+// GeneratedStruct is implemented by the structs annotated with Format the
+// text-format plugin generated the text form of. Their pointers implement
+// TextFormParser.
+type GeneratedStruct interface {
+	// AppendTextForm appends the text form of the struct to b.
+	AppendTextForm(b []byte) ([]byte, error)
+}
+
+// TextFormParser is implemented by the pointers to the enums and structs the
+// text-format plugin generated the text form of.
+type TextFormParser interface {
+	// ParseTextForm sets the value to the one of text form s. The value is
+	// left unchanged when s is invalid.
+	ParseTextForm(s string) error
+}
+
 func invalidDefinition(msg string, args ...any) error {
 	return errors.Wrapf(ErrInvalidDefinition, msg, args...)
+}
+
+// parseTextForm parses s into dst, a pointer to a generated enum or struct.
+// The wrappers can not constrain the pointers to their type parameter, the
+// text-format plugin generates the parsers along with the formatters.
+func parseTextForm(dst any, s string) error {
+	p, ok := dst.(TextFormParser)
+
+	if !ok {
+		return invalidDefinition("%T has no ParseTextForm method, regenerate it", dst)
+	}
+
+	return p.ParseTextForm(s)
 }
 
 // findAnnotation returns the structured annotation of type T of def, nil if
@@ -47,31 +87,6 @@ func findAnnotation[T thrift.RegistrableStruct](def thrift.AnnotatedDefinition) 
 	}
 }
 
-type cacheEntry[T any] struct {
-	v   T
-	err error
-}
-
-// cache memoizes the codecs by type. Concurrent misses compile the codec
-// several times, which is harmless.
-type cache[T any] struct {
-	m sync.Map
-}
-
-func (c *cache[T]) load(t reflect.Type, fn func() (T, error)) (T, error) {
-	if e, ok := c.m.Load(t); ok {
-		ce := e.(cacheEntry[T])
-
-		return ce.v, ce.err
-	}
-
-	v, err := fn()
-
-	c.m.Store(t, cacheEntry[T]{v: v, err: err})
-
-	return v, err
-}
-
 func scanText(src any, set func(string) error) error {
 	switch v := src.(type) {
 	case string:
@@ -81,29 +96,4 @@ func scanText(src any, set func(string) error) error {
 	}
 
 	return errors.Wrapf(ErrInvalidFormat, "can not scan %T", src)
-}
-
-// Validate reports whether the text annotations of v are valid: v must be a
-// generated enum value, or a pointer to a generated struct annotated with
-// Format.
-func Validate(v any) error {
-	t := reflect.TypeOf(v)
-
-	if t == nil {
-		return invalidDefinition("can not validate nil")
-	}
-
-	if t.Implements(enumDefinitionType) {
-		_, err := enumCodecOf(t)
-
-		return err
-	}
-
-	if t.Kind() == reflect.Pointer && t.Implements(structDefinitionType) {
-		_, err := structCodecOf(t.Elem())
-
-		return err
-	}
-
-	return invalidDefinition("%s is not a thrift enum or struct pointer", t)
 }

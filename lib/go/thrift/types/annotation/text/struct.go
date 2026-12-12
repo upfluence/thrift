@@ -4,7 +4,6 @@ package text
 
 import (
 	"database/sql/driver"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -455,280 +454,27 @@ func fitsBits(i int64, bits int) bool {
 	return i >= -limit && i < limit
 }
 
-var structDefinitionType = reflect.TypeFor[thrift.RegistrableStruct]()
-
-// reflectCodec binds a StructCodec to a generated struct type.
-type reflectCodec struct {
-	codec *StructCodec
-	// index is the index path of the go field of every codec field.
-	index [][]int
-}
-
-var structCodecs cache[*reflectCodec]
-
-// structCodecOf returns the codec of the generated struct type t.
-func structCodecOf(t reflect.Type) (*reflectCodec, error) {
-	return reflectCodecOf(t, make(map[reflect.Type]bool))
-}
-
-// reflectCodecOf returns the codec of t, visiting holds the struct types
-// being compiled to reject the structs embedding themselves.
-func reflectCodecOf(t reflect.Type, visiting map[reflect.Type]bool) (*reflectCodec, error) {
-	return structCodecs.load(t, func() (*reflectCodec, error) {
-		if visiting[t] {
-			return nil, invalidDefinition("%s embeds itself", t)
-		}
-
-		visiting[t] = true
-		defer delete(visiting, t)
-
-		return compileReflectCodec(t, visiting)
-	})
-}
-
-func compileReflectCodec(t reflect.Type, visiting map[reflect.Type]bool) (*reflectCodec, error) {
-	if t.Kind() != reflect.Struct || !reflect.PointerTo(t).Implements(structDefinitionType) {
-		return nil, invalidDefinition("%s is not a thrift struct", t)
+// MarshalStruct returns the text form of the struct v.
+func MarshalStruct[T GeneratedStruct](v *T) (string, error) {
+	if v == nil {
+		return "", errors.Wrapf(ErrInvalidValue, "%T is nil", v)
 	}
 
-	def := reflect.New(t).Interface().(thrift.RegistrableStruct).StructDefinition()
-	referenced, err := ReferencedFields(def)
-
-	if err != nil || referenced == nil {
-		// CompileStruct reports the error.
-		_, err := CompileStruct(def, nil)
-
-		return nil, err
-	}
-
-	var (
-		fields  = make(map[string]FieldType)
-		indexes = make(map[string]int)
-		nested  = make(map[string]*reflectCodec)
-		goNames = make(map[string]int, t.NumField())
-	)
-
-	for i := range t.NumField() {
-		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("thrift"), ","); name != "" {
-			goNames[name] = i
-		}
-	}
-
-	for _, name := range referenced {
-		i, ok := goNames[name]
-
-		if !ok {
-			continue
-		}
-
-		typ, rc, ok, err := goFieldType(t.Field(i).Type, visiting)
-
-		if err != nil {
-			return nil, errors.Wrapf(err, "struct %s: field %q", def.CanonicalName(), name)
-		}
-
-		if ok {
-			fields[name] = typ
-			indexes[name] = i
-			nested[name] = rc
-		}
-	}
-
-	codec, err := CompileStruct(def, fields)
-
-	if err != nil {
-		return nil, err
-	}
-
-	rc := reflectCodec{codec: codec}
-
-	for _, f := range codec.fields {
-		index := []int{indexes[f.path[0]]}
-
-		if n := nested[f.path[0]]; n != nil {
-			index = append(index, n.indexOf(strings.Join(f.path[1:], "."))...)
-		}
-
-		rc.index = append(rc.index, index)
-	}
-
-	return &rc, nil
-}
-
-func (rc *reflectCodec) indexOf(name string) []int {
-	for i, f := range rc.codec.fields {
-		if f.name == name {
-			return rc.index[i]
-		}
-	}
-
-	return nil
-}
-
-// goFieldType returns the text type of a go field of type t, and the codec
-// of a struct field.
-func goFieldType(t reflect.Type, visiting map[reflect.Type]bool) (FieldType, *reflectCodec, bool, error) {
-	if t.Implements(enumDefinitionType) {
-		c, err := enumCodecOf(t)
-
-		if err != nil {
-			return FieldType{}, nil, false, err
-		}
-
-		return FieldType{Kind: EnumField, Enum: c}, nil, true, nil
-	}
-
-	switch t.Kind() {
-	case reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		// Enums generated before EnumDefinition existed must not be
-		// mistaken for integers.
-		if _, ok := t.MethodByName("HumanizedString"); ok {
-			return FieldType{}, nil, false, invalidDefinition(
-				"enum %s has no EnumDefinition method, regenerate it",
-				t,
-			)
-		}
-
-		return FieldType{Kind: IntegerField, Bits: t.Bits()}, nil, true, nil
-	case reflect.String:
-		return FieldType{Kind: StringField}, nil, true, nil
-	case reflect.Pointer:
-		return goStructFieldType(t.Elem(), visiting)
-	case reflect.Struct:
-		return goStructFieldType(t, visiting)
-	}
-
-	return FieldType{}, nil, false, nil
-}
-
-func goStructFieldType(t reflect.Type, visiting map[reflect.Type]bool) (FieldType, *reflectCodec, bool, error) {
-	if t.Kind() != reflect.Struct || !reflect.PointerTo(t).Implements(structDefinitionType) {
-		return FieldType{}, nil, false, nil
-	}
-
-	def := reflect.New(t).Interface().(thrift.RegistrableStruct).StructDefinition()
-
-	if len(thrift.FindAnnotations[*Format](def.AnnotatedDefinition)) == 0 {
-		return FieldType{Kind: StructField}, nil, true, nil
-	}
-
-	rc, err := reflectCodecOf(t, visiting)
-
-	if err != nil {
-		return FieldType{}, nil, false, err
-	}
-
-	return FieldType{Kind: StructField, Struct: rc.codec}, rc, true, nil
-}
-
-// goField returns the go field at index of rv, allocating the nil struct
-// pointers when alloc is set.
-func goField(rv reflect.Value, index []int, alloc bool) (reflect.Value, bool) {
-	for i, idx := range index {
-		rv = rv.Field(idx)
-
-		if i == len(index)-1 || rv.Kind() != reflect.Pointer {
-			continue
-		}
-
-		if rv.IsNil() {
-			if !alloc {
-				return reflect.Value{}, false
-			}
-
-			rv.Set(reflect.New(rv.Type().Elem()))
-		}
-
-		rv = rv.Elem()
-	}
-
-	return rv, true
-}
-
-func appendStruct(b []byte, rv reflect.Value) ([]byte, error) {
-	rc, err := structCodecOf(rv.Type())
-
-	if err != nil {
-		return nil, err
-	}
-
-	vs := make([]any, len(rc.index))
-
-	for i, index := range rc.index {
-		f, ok := goField(rv, index, false)
-
-		if !ok {
-			return nil, errors.Wrapf(
-				ErrInvalidValue,
-				"%s: missing field %q",
-				rc.codec.name,
-				rc.codec.fields[i].name,
-			)
-		}
-
-		if f.Kind() == reflect.String {
-			vs[i] = f.String()
-		} else {
-			vs[i] = f.Int()
-		}
-	}
-
-	return rc.codec.appendValues(b, vs)
-}
-
-func unmarshalStruct(s string, rv reflect.Value) error {
-	rc, err := structCodecOf(rv.Type())
-
-	if err != nil {
-		return err
-	}
-
-	vs, err := rc.codec.parseValues(s)
-
-	if err != nil {
-		return err
-	}
-
-	for i, index := range rc.index {
-		f, _ := goField(rv, index, true)
-
-		switch v := vs[i].(type) {
-		case string:
-			f.SetString(v)
-		case int64:
-			f.SetInt(v)
-		}
-	}
-
-	return nil
-}
-
-// MarshalStruct returns the text form of v, a pointer to a generated struct
-// annotated with Format.
-func MarshalStruct(v thrift.RegistrableStruct) (string, error) {
-	rv := reflect.ValueOf(v)
-
-	if rv.Kind() != reflect.Pointer || rv.IsNil() {
-		return "", errors.Wrapf(ErrInvalidValue, "%T is not a non nil struct pointer", v)
-	}
-
-	b, err := appendStruct(nil, rv.Elem())
+	b, err := (*v).AppendTextForm(nil)
 
 	return string(b), err
 }
 
 // UnmarshalStruct returns the struct of text form s.
 //
-// The constraint of PT is inlined on purpose: the module has no go.mod for
-// its consumers, so it is type checked as go1.16, and a named constraint
-// embedding *T is rejected even in a file declaring //go:build go1.22.
-func UnmarshalStruct[T any, PT interface {
+// The constraint of PT is inlined on purpose, see UnmarshalEnum.
+func UnmarshalStruct[T GeneratedStruct, PT interface {
 	*T
-	thrift.RegistrableStruct
+	TextFormParser
 }](s string) (*T, error) {
 	var v T
 
-	if err := unmarshalStruct(s, reflect.ValueOf(&v).Elem()); err != nil {
+	if err := PT(&v).ParseTextForm(s); err != nil {
 		return nil, err
 	}
 
@@ -736,21 +482,19 @@ func UnmarshalStruct[T any, PT interface {
 }
 
 // Struct encodes the wrapped struct as its text form in JSON, SQL or flags.
-// A pointer to T must be a generated struct annotated with Format, otherwise
-// every method fails with ErrInvalidDefinition. Use sql.Null[Struct[T]] for
-// nullable columns.
-type Struct[T any] struct {
+// Use sql.Null[Struct[T]] for nullable columns.
+type Struct[T GeneratedStruct] struct {
 	V T
 }
 
 // AppendText implements encoding.TextAppender.
 func (s Struct[T]) AppendText(b []byte) ([]byte, error) {
-	return appendStruct(b, reflect.ValueOf(&s.V).Elem())
+	return s.V.AppendTextForm(b)
 }
 
 // MarshalText implements encoding.TextMarshaler.
 func (s Struct[T]) MarshalText() ([]byte, error) {
-	return s.AppendText(nil)
+	return s.V.AppendTextForm(nil)
 }
 
 // UnmarshalText implements encoding.TextUnmarshaler.
@@ -761,27 +505,19 @@ func (s *Struct[T]) UnmarshalText(b []byte) error {
 // String implements flag.Value, it returns an empty string if the value has
 // no text form.
 func (s Struct[T]) String() string {
-	b, _ := s.AppendText(nil)
+	b, _ := s.V.AppendTextForm(nil)
 
 	return string(b)
 }
 
 // Set implements flag.Value.
 func (s *Struct[T]) Set(v string) error {
-	var t T
-
-	if err := unmarshalStruct(v, reflect.ValueOf(&t).Elem()); err != nil {
-		return err
-	}
-
-	s.V = t
-
-	return nil
+	return parseTextForm(&s.V, v)
 }
 
 // Value implements driver.Valuer.
 func (s Struct[T]) Value() (driver.Value, error) {
-	b, err := s.AppendText(nil)
+	b, err := s.V.AppendTextForm(nil)
 
 	if err != nil {
 		return nil, err

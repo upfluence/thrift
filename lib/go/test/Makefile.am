@@ -20,10 +20,11 @@
 THRIFTARGS = -out gen --gen go:package_prefix=github.com/upfluence/thrift/lib/go/test/gen/$(COMPILER_EXTRAFLAG)
 THRIFTTEST = $(top_srcdir)/test/ThriftTest.thrift
 TEXTTEST = $(top_srcdir)/test/TextTest.thrift
-TEXTINVALIDTEST = $(top_srcdir)/test/TextInvalidTest.thrift
+TEXTFORMAT_PLUGIN = $(abs_builddir)/text-format-plugin
+TEXTFORMAT_ARGS = -plugin text-format=$(TEXTFORMAT_PLUGIN) -plugin-out text-format=.
 
 # Thrift for GO has problems with complex map keys: THRIFT-2063
-gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINVALIDTEST) \
+gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) \
 			IncludesTest.thrift \
 			NamespacedTest.thrift \
 			MultiplexedProtocolTest.thrift \
@@ -48,6 +49,8 @@ gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINVALIDTEST) \
 			ConflictNamespaceTestSuperThing.thrift \
 			ConflictNamespaceServiceTest.thrift
 	mkdir -p gen
+	test -f $(top_srcdir)/go.mod || printf 'module github.com/upfluence/thrift\n\ngo $(golang_version)\n' > $(top_srcdir)/go.mod
+	cd $(top_srcdir)/plugin/text-format && $(GO) build -o $(TEXTFORMAT_PLUGIN) .
 	grep -v list.*map.*list.*map $(THRIFTTEST) | grep -v 'set<Insanity>' > ThriftTest.thrift
 	$(THRIFT) $(THRIFTARGS) -r IncludesTest.thrift
 	$(THRIFT) $(THRIFTARGS) BinaryKeyTest.thrift
@@ -72,10 +75,8 @@ gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINVALIDTEST) \
 	$(THRIFT) $(THRIFTARGS) ConflictNamespaceTestD.thrift
 	$(THRIFT) $(THRIFTARGS) ConflictNamespaceTestSuperThing.thrift
 	$(THRIFT) $(THRIFTARGS) ConflictNamespaceServiceTest.thrift
-	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(TEXTTEST)
-	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(TEXTINVALIDTEST)
+	THRIFT_TYPES_PATH=$(abs_top_srcdir) $(THRIFT) $(THRIFTARGS) $(TEXTFORMAT_ARGS) $(TEXTTEST)
 	cp -r dontexportrwtest gen/
-	test -f $(top_srcdir)/go.mod || printf 'module github.com/upfluence/thrift\n\ngo $(golang_version)\n' > $(top_srcdir)/go.mod
 	$(GO) mod tidy
 	touch gopath.stamp
 
@@ -83,7 +84,7 @@ check: gopath.stamp
 	$(GO) test -vet=off ./tests/... ./gen/dontexportrwtest/...
 
 clean-local:
-	$(RM) -r gen ThriftTest.thrift gen-go gopath.stamp $(top_srcdir)/go.mod $(top_srcdir)/go.sum
+	$(RM) -r gen ThriftTest.thrift gen-go gopath.stamp text-format-plugin $(top_srcdir)/go.mod $(top_srcdir)/go.sum
 
 EXTRA_DIST = \
 	dontexportrwtest \

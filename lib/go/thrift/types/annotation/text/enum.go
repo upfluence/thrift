@@ -4,7 +4,6 @@ package text
 
 import (
 	"database/sql/driver"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -210,65 +209,36 @@ func (c *EnumCodec) Parse(s string) (int64, error) {
 	return v, nil
 }
 
-type enum interface {
-	~int64
-	EnumDefinition() thrift.EnumDefinition
-}
-
-type enumDefinition interface {
-	EnumDefinition() thrift.EnumDefinition
-}
-
-var enumDefinitionType = reflect.TypeFor[enumDefinition]()
-
-var enumCodecs cache[*EnumCodec]
-
-// enumCodecOf returns the codec of the generated enum type t.
-func enumCodecOf(t reflect.Type) (*EnumCodec, error) {
-	return enumCodecs.load(t, func() (*EnumCodec, error) {
-		if t.Kind() != reflect.Int64 || !t.Implements(enumDefinitionType) {
-			return nil, invalidDefinition("%s is not a thrift enum", t)
-		}
-
-		return CompileEnum(
-			reflect.Zero(t).Interface().(enumDefinition).EnumDefinition(),
-		)
-	})
-}
-
 // MarshalEnum returns the text form of v.
-func MarshalEnum[E enum](v E) (string, error) {
-	c, err := enumCodecOf(reflect.TypeFor[E]())
-
-	if err != nil {
-		return "", err
-	}
-
-	return c.Format(int64(v))
+func MarshalEnum[E GeneratedEnum](v E) (string, error) {
+	return v.TextForm()
 }
 
 // UnmarshalEnum returns the value of the text form s.
-func UnmarshalEnum[E enum](s string) (E, error) {
-	c, err := enumCodecOf(reflect.TypeFor[E]())
+//
+// The constraint of PE is inlined on purpose: the module has no go.mod for
+// its consumers, so it is type checked as go1.16, and a named constraint
+// embedding *E is rejected even in a file declaring //go:build go1.22.
+func UnmarshalEnum[E GeneratedEnum, PE interface {
+	*E
+	TextFormParser
+}](s string) (E, error) {
+	var v E
 
-	if err != nil {
-		return 0, err
-	}
+	err := PE(&v).ParseTextForm(s)
 
-	v, err := c.Parse(s)
-
-	return E(v), err
+	return v, err
 }
 
 // Enum encodes the wrapped enum value as its text form in JSON, SQL or
 // flags. Use sql.Null[Enum[E]] for nullable columns.
-type Enum[E enum] struct {
+type Enum[E GeneratedEnum] struct {
 	V E
 }
 
 // AppendText implements encoding.TextAppender.
 func (e Enum[E]) AppendText(b []byte) ([]byte, error) {
-	s, err := MarshalEnum(e.V)
+	s, err := e.V.TextForm()
 
 	if err != nil {
 		return nil, err
@@ -290,27 +260,19 @@ func (e *Enum[E]) UnmarshalText(b []byte) error {
 // String implements flag.Value, it returns an empty string if the value has
 // no text form.
 func (e Enum[E]) String() string {
-	s, _ := MarshalEnum(e.V)
+	s, _ := e.V.TextForm()
 
 	return s
 }
 
 // Set implements flag.Value.
 func (e *Enum[E]) Set(s string) error {
-	v, err := UnmarshalEnum[E](s)
-
-	if err != nil {
-		return err
-	}
-
-	e.V = v
-
-	return nil
+	return parseTextForm(&e.V, s)
 }
 
 // Value implements driver.Valuer.
 func (e Enum[E]) Value() (driver.Value, error) {
-	return MarshalEnum(e.V)
+	return e.V.TextForm()
 }
 
 // Scan implements sql.Scanner.

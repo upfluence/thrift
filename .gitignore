@@ -454,6 +454,7 @@ lib/libparsed.a.bak
 /lib/go/test/go.sum
 /lib/go/test/gopath.stamp
 /lib/go/test/gen/
+/lib/go/test/text-format-plugin
 /test/go/go.sum
 /test/go/gopath.stamp
 /test/go/bin_out/

@@ -8,51 +8,22 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/upfluence/thrift/lib/go/thrift"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/text"
 
-	"github.com/upfluence/thrift/lib/go/test/gen/textinvalidtest"
 	"github.com/upfluence/thrift/lib/go/test/gen/texttest"
 )
 
-func TestTextMarshalStruct(t *testing.T) {
-	for _, tt := range []struct {
-		name    string
-		have    thrift.RegistrableStruct
-		want    string
-		wantErr error
-	}{
-		{
-			name: "enum and integer",
-			have: &texttest.Ownership{Type: texttest.Type_PaypalAPI, EntityID: 42},
-			want: "paypal_api:42",
-		},
-		{
-			name: "escaped braces",
-			have: &texttest.Handle{Media: texttest.MediaType_MediaYoutubeShort, Name: "bob", Shard: -3},
-			want: "youtube/bob@{-3}",
-		},
-		{
-			name:    "ambiguous string",
-			have:    &texttest.Handle{Name: "a@{b"},
-			wantErr: text.ErrInvalidValue,
-		},
-		{
-			name:    "unknown enum value",
-			have:    &texttest.Ownership{Type: texttest.Type(42)},
-			wantErr: text.ErrInvalidValue,
-		},
-		{
-			name:    "nil pointer",
-			have:    (*texttest.Ownership)(nil),
-			wantErr: text.ErrInvalidValue,
-		},
-		{
-			name:    "no Format annotation",
-			have:    &texttest.Unannotated{ID: 1},
-			wantErr: text.ErrInvalidDefinition,
-		},
-	} {
+type marshalCase[T any] struct {
+	name    string
+	have    *T
+	want    string
+	wantErr error
+}
+
+func testMarshalStruct[T text.GeneratedStruct](t *testing.T, cases []marshalCase[T]) {
+	t.Helper()
+
+	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := text.MarshalStruct(tt.have)
 
@@ -60,6 +31,46 @@ func TestTextMarshalStruct(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestTextMarshalStruct(t *testing.T) {
+	testMarshalStruct(
+		t,
+		[]marshalCase[texttest.Ownership]{
+			{
+				name: "enum and integer",
+				have: &texttest.Ownership{Type: texttest.Type_PaypalAPI, EntityID: 42},
+				want: "paypal_api:42",
+			},
+			{
+				name:    "unknown enum value",
+				have:    &texttest.Ownership{Type: texttest.Type(42)},
+				wantErr: text.ErrInvalidValue,
+			},
+			{name: "nil pointer", wantErr: text.ErrInvalidValue},
+		},
+	)
+
+	testMarshalStruct(
+		t,
+		[]marshalCase[texttest.Handle]{
+			{
+				name: "escaped braces",
+				have: &texttest.Handle{Media: texttest.MediaType_MediaYoutubeShort, Name: "bob", Shard: -3},
+				want: "youtube/bob@{-3}",
+			},
+			{
+				name:    "ambiguous string",
+				have:    &texttest.Handle{Name: "a@{b"},
+				wantErr: text.ErrInvalidValue,
+			},
+			{
+				name: "string ending with a prefix of the separator",
+				have: &texttest.Handle{Name: "a@"},
+				want: "instagram/a@@{0}",
+			},
+		},
+	)
 }
 
 func TestTextUnmarshalStruct(t *testing.T) {
@@ -179,94 +190,51 @@ func TestTextWrappersFlag(t *testing.T) {
 	assert.Equal(t, "youtube", media.String())
 }
 
-func TestTextStructInvalidType(t *testing.T) {
-	var s text.Struct[texttest.Unannotated]
-
-	_, err := s.MarshalText()
-	require.ErrorIs(t, err, text.ErrInvalidDefinition)
-	require.ErrorIs(t, s.Set("1"), text.ErrInvalidDefinition)
-
-	var i text.Struct[int]
-
-	_, err = i.MarshalText()
-	require.ErrorIs(t, err, text.ErrInvalidDefinition)
-}
-
-func TestTextValidate(t *testing.T) {
-	for _, tt := range []struct {
-		name    string
-		have    any
-		wantErr error
-	}{
-		{name: "struct", have: &texttest.Handle{}},
-		{name: "enum", have: texttest.Type_Company},
-		{name: "plain enum", have: texttest.Plain_FooBar},
-		{name: "no Format", have: &texttest.Unannotated{}, wantErr: text.ErrInvalidDefinition},
-		{name: "optional field", have: &textinvalidtest.OptionalField{}, wantErr: text.ErrInvalidDefinition},
-		{name: "union", have: &textinvalidtest.Union{}, wantErr: text.ErrInvalidDefinition},
-		{
-			name:    "separator conflict",
-			have:    &textinvalidtest.SeparatorConflict{},
-			wantErr: text.ErrInvalidDefinition,
-		},
-		{name: "struct value", have: texttest.Handle{}, wantErr: text.ErrInvalidDefinition},
-		{name: "not thrift", have: 42, wantErr: text.ErrInvalidDefinition},
-		{name: "nil", have: nil, wantErr: text.ErrInvalidDefinition},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.ErrorIs(t, text.Validate(tt.have), tt.wantErr)
-		})
-	}
-}
-
 func TestTextNestedStruct(t *testing.T) {
-	for _, tt := range []struct {
-		name    string
-		have    thrift.RegistrableStruct
-		want    string
-		wantErr error
-	}{
-		{
-			name: "embedded struct",
-			have: &texttest.Labeled{
-				Owner: &texttest.Ownership{Type: texttest.Type_Team, EntityID: 3},
-				Label: "a/b",
-			},
-			want: "team:3/a/b",
-		},
-		{
-			name: "embedded twice",
-			have: &texttest.Wrapped{
-				Inner: &texttest.Labeled{
-					Owner: &texttest.Ownership{Type: texttest.Type_GoogleOAuth, EntityID: 1},
-					Label: "x",
+	testMarshalStruct(
+		t,
+		[]marshalCase[texttest.Labeled]{
+			{
+				name: "embedded struct",
+				have: &texttest.Labeled{
+					Owner: &texttest.Ownership{Type: texttest.Type_Team, EntityID: 3},
+					Label: "a/b",
 				},
+				want: "team:3/a/b",
 			},
-			want: "<gmail:1/x>",
+			{
+				name:    "missing embedded struct",
+				have:    &texttest.Labeled{Label: "x"},
+				wantErr: text.ErrInvalidValue,
+			},
 		},
-		{
-			name:    "missing embedded struct",
-			have:    &texttest.Labeled{Label: "x"},
-			wantErr: text.ErrInvalidValue,
-		},
-		{
-			name:    "embedded struct without Format",
-			have:    &textinvalidtest.NestedUnannotated{},
-			wantErr: text.ErrInvalidDefinition,
-		},
-		{
-			name:    "struct embedding itself",
-			have:    &textinvalidtest.Loop{},
-			wantErr: text.ErrInvalidDefinition,
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := text.MarshalStruct(tt.have)
+	)
 
-			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.want, got)
-		})
-	}
+	testMarshalStruct(
+		t,
+		[]marshalCase[texttest.Wrapped]{
+			{
+				name: "embedded twice",
+				have: &texttest.Wrapped{
+					Inner: &texttest.Labeled{
+						Owner: &texttest.Ownership{Type: texttest.Type_GoogleOAuth, EntityID: 1},
+						Label: "x",
+					},
+				},
+				want: "<gmail:1/x>",
+			},
+			{
+				name: "separator merged with the embedding pattern",
+				have: &texttest.Wrapped{
+					Inner: &texttest.Labeled{
+						Owner: &texttest.Ownership{Type: texttest.Type_GoogleOAuth, EntityID: 1},
+						Label: "x>",
+					},
+				},
+				wantErr: text.ErrInvalidValue,
+			},
+		},
+	)
 
 	got, err := text.UnmarshalStruct[texttest.Wrapped]("<Type_Company:7/a:b>")
 
@@ -302,4 +270,76 @@ func TestTextOmittedOptionalField(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, &texttest.Node{ID: 4}, node)
+}
+
+var (
+	benchmarkOwnership = texttest.Ownership{Type: texttest.Type_PaypalAPI, EntityID: 42}
+	benchmarkWrapped   = texttest.Wrapped{
+		Inner: &texttest.Labeled{
+			Owner: &texttest.Ownership{Type: texttest.Type_GoogleOAuth, EntityID: 1},
+			Label: "label",
+		},
+	}
+)
+
+func BenchmarkTextMarshalStruct(b *testing.B) {
+	b.Run("Ownership", func(b *testing.B) {
+		for b.Loop() {
+			_, _ = text.MarshalStruct(&benchmarkOwnership)
+		}
+	})
+
+	b.Run("Wrapped", func(b *testing.B) {
+		for b.Loop() {
+			_, _ = text.MarshalStruct(&benchmarkWrapped)
+		}
+	})
+}
+
+func BenchmarkTextUnmarshalStruct(b *testing.B) {
+	b.Run("Ownership", func(b *testing.B) {
+		for b.Loop() {
+			_, _ = text.UnmarshalStruct[texttest.Ownership]("paypal_api:42")
+		}
+	})
+
+	b.Run("Wrapped", func(b *testing.B) {
+		for b.Loop() {
+			_, _ = text.UnmarshalStruct[texttest.Wrapped]("<gmail:1/label>")
+		}
+	})
+}
+
+func BenchmarkTextEnum(b *testing.B) {
+	b.Run("Marshal", func(b *testing.B) {
+		for b.Loop() {
+			_, _ = text.MarshalEnum(texttest.Type_GoogleOAuth)
+		}
+	})
+
+	b.Run("Unmarshal", func(b *testing.B) {
+		for b.Loop() {
+			_, _ = text.UnmarshalEnum[texttest.Type]("Type_Team")
+		}
+	})
+}
+
+func TestTextParseTextFormInvalid(t *testing.T) {
+	var (
+		want = texttest.Wrapped{
+			Inner: &texttest.Labeled{
+				Owner: &texttest.Ownership{Type: texttest.Type_Team, EntityID: 1},
+				Label: "x",
+			},
+		}
+		got  = want
+		kind = texttest.Type_Team
+	)
+
+	require.ErrorIs(t, got.ParseTextForm("<team:1/x"), text.ErrInvalidFormat)
+	require.ErrorIs(t, got.ParseTextForm("<nope:1/x>"), text.ErrInvalidFormat)
+	assert.Equal(t, want, got)
+
+	require.ErrorIs(t, kind.ParseTextForm("nope"), text.ErrInvalidFormat)
+	assert.Equal(t, texttest.Type_Team, kind)
 }
