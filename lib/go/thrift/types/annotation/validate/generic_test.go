@@ -55,14 +55,14 @@ func TestGenericCheckers(t *testing.T) {
 			want: []*Violation{{Rule: "integer.maximum", Message: "must be less than or equal to 2"}},
 		},
 		{
-			name: "double",
+			name: "number",
 			have: func() []*Violation {
 				return appendViolations(MustNumber[float64](&Number{Minimum: thrift.Float64Ptr(0.5)}), 0.1)
 			},
 			want: []*Violation{{Rule: "number.minimum", Message: "must be greater than or equal to 0.5"}},
 		},
 		{
-			name: "enum",
+			name: "enum value",
 			have: func() []*Violation {
 				return appendViolations(MustEnum[testKind](&Enum{Forbidden: []int64{1}}, testKindDefinition), 1)
 			},

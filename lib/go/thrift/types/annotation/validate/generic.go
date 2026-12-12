@@ -26,14 +26,6 @@ type Checker[T any] interface {
 	ruleName() string
 }
 
-// Validatable is implemented by the generated structs, see the validate
-// plugin.
-type Validatable interface {
-	// AppendViolations appends the violations of the struct, located at
-	// path, and of the structs nested in it to vs. A nil struct is valid.
-	AppendViolations(path Path, vs []*Violation) []*Violation
-}
-
 type signed interface {
 	~int8 | ~int16 | ~int32 | ~int64
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/upfluence/thrift/lib/go/thrift"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/validate"
 
-	"github.com/upfluence/thrift/lib/go/test/gen/validateinvalidtest"
 	"github.com/upfluence/thrift/lib/go/test/gen/validatetest"
 )
 
@@ -60,7 +59,7 @@ func violations(t *testing.T, err error) []violation {
 func TestValidate(t *testing.T) {
 	for _, tt := range []struct {
 		name string
-		have thrift.RegistrableStruct
+		have validate.Validatable
 		want []violation
 	}{
 		{name: "valid", have: validRequest()},
@@ -142,38 +141,6 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-func TestValidateInvalidDefinition(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		have thrift.RegistrableStruct
-	}{
-		{name: "rule on a mismatching type", have: &validateinvalidtest.Mismatch{}},
-		{name: "two rules on a field", have: &validateinvalidtest.Twice{}},
-		{name: "invalid nested struct", have: &validateinvalidtest.NestedMismatch{}},
-		{name: "unique structs", have: &validateinvalidtest.UniqueStructs{}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			require.ErrorIs(t, validate.CheckDefinition(tt.have), validate.ErrInvalidDefinition)
-			require.ErrorIs(t, validate.Validate(tt.have), validate.ErrInvalidDefinition)
-		})
-	}
-}
-
-func TestCheckDefinition(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		have thrift.RegistrableStruct
-	}{
-		{name: "request", have: &validatetest.ListCampaignsRequest{}},
-		{name: "recursive struct", have: &validatetest.Node{}},
-		{name: "union", have: &validatetest.Target{}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.NoError(t, validate.CheckDefinition(tt.have))
-		})
-	}
-}
-
 func TestValidationError(t *testing.T) {
 	err := validate.Validate(&validatetest.Target{ID: thrift.Int64Ptr(0)})
 
@@ -184,4 +151,38 @@ func TestValidationError(t *testing.T) {
 		"ValidationError({violations: [Violation({path: id, rule: integer.minimum, message: must be greater than or equal to 1})]})",
 		err.Error(),
 	)
+}
+
+func BenchmarkValidate(b *testing.B) {
+	valid := validRequest()
+	invalid := &validatetest.ListCampaignsRequest{
+		PerPage: thrift.Int32Ptr(0),
+		IDs:     []int64{1, 0},
+		Owners:  []*validatetest.Owner{{ID: 0}},
+		Creator: &validatetest.Owner{},
+	}
+
+	b.Run("valid", func(b *testing.B) {
+		for b.Loop() {
+			_ = validate.Validate(valid)
+		}
+	})
+
+	b.Run("invalid", func(b *testing.B) {
+		for b.Loop() {
+			_ = validate.Validate(invalid)
+		}
+	})
+
+	tree := &validatetest.Node{Value: 1}
+
+	for range 10 {
+		tree.Children = append(tree.Children, &validatetest.Node{Value: 1, Child: &validatetest.Node{Value: 2}})
+	}
+
+	b.Run("tree", func(b *testing.B) {
+		for b.Loop() {
+			_ = validate.Validate(tree)
+		}
+	})
 }

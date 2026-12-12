@@ -189,7 +189,7 @@ var validateKinds = map[gocode.Kind]validate.Kind{
 	gocode.MapKind:    validate.MapKind,
 }
 
-// validateType returns the type t as described to validate.CompileField.
+// validateType returns the type t as described to validate.CheckField.
 func (g *generator) validateType(t *gocode.Type) (*validate.Type, error) {
 	if t == nil {
 		return nil, nil

@@ -17,27 +17,20 @@ import (
 	"github.com/upfluence/thrift/lib/go/thrift"
 )
 
-// Kind is the kind of a thrift value.
+// Kind is the kind of a thrift type.
 type Kind int
 
 const (
-	// StringKind is a string, its value is a string.
 	StringKind Kind = iota + 1
-	// BinaryKind is a binary, its value is a []byte.
 	BinaryKind
-	// BoolKind is a bool, its value is a bool.
 	BoolKind
-	// IntegerKind is an i8, i16, i32 or i64, its value is an int64.
+	// IntegerKind is an i8, i16, i32 or i64.
 	IntegerKind
-	// NumberKind is a double, its value is a float64.
+	// NumberKind is a double.
 	NumberKind
-	// EnumKind is an enum, its value is an int64.
 	EnumKind
-	// ListKind is a list, its value is a []any.
 	ListKind
-	// SetKind is a set, its value is a []any.
 	SetKind
-	// MapKind is a map, its value is a []MapEntry.
 	MapKind
 	// StructKind is a struct, no rule applies to it.
 	StructKind
@@ -74,7 +67,7 @@ func (k Kind) String() string {
 	return "unsupported type"
 }
 
-// Type is the type of a thrift value.
+// Type is a thrift type, see CheckField.
 type Type struct {
 	Kind Kind
 	// Enum is the definition of an enum, required by the rules referencing
@@ -87,45 +80,26 @@ type Type struct {
 	Value *Type
 }
 
-// MapEntry is an entry of a map value, see CompileField.
-type MapEntry struct {
-	Key   any
-	Value any
-}
+// CheckField reports whether the rule annotating def, a field of type t, is
+// valid: it must apply to t and its bounds must hold. The validate plugin
+// checks the rules with it when generating the code, the checkers of the
+// generated code, e.g. CompileInteger, only knowing the go types.
+func CheckField(def thrift.FieldDefinition, t Type) error {
+	r, err := FieldRule(def)
 
-// CompileField builds the checker of the rule annotating def, a field of
-// type t, checking the values of t as documented by Kind. It returns nil when
-// def has no rule. The checkers of the generated code are built by the
-// functions of the kinds instead, e.g. CompileInteger.
-func CompileField(def thrift.FieldDefinition, t Type) (Checker[any], error) {
-	c, err := compileField(def, t)
+	if err == nil && r != nil {
+		err = checkRule(r, t, "")
+	}
 
 	if err != nil {
-		return nil, errors.Wrapf(err, "field %s", def.Name)
+		return errors.Wrapf(err, "field %s", def.Name)
 	}
 
-	return c, nil
-}
-
-func compileField(def thrift.FieldDefinition, t Type) (Checker[any], error) {
-	rules, err := fieldRules(def)
-
-	if err != nil {
-		return nil, err
-	}
-
-	switch len(rules) {
-	case 0:
-		return nil, nil
-	case 1:
-		return compileRule(rules[0], t, "")
-	}
-
-	return nil, invalidDefinition("has %d rules, at most one is allowed", len(rules))
+	return nil
 }
 
 // FieldRule returns the rule annotating def, nil when def has none. It
-// returns an error when def has several, see CompileField.
+// returns an error when def has several, see CheckField.
 func FieldRule(def thrift.FieldDefinition) (*Rule, error) {
 	rules, err := fieldRules(def)
 
@@ -165,7 +139,7 @@ func fieldRules(def thrift.FieldDefinition) ([]*Rule, error) {
 	return rules, nil
 }
 
-func compileRule(r *Rule, t Type, prefix string) (Checker[any], error) {
+func checkRule(r *Rule, t Type, prefix string) error {
 	set := 0
 
 	for _, ok := range []bool{
@@ -182,23 +156,47 @@ func compileRule(r *Rule, t Type, prefix string) (Checker[any], error) {
 	}
 
 	if set != 1 {
-		return nil, invalidDefinition("%s: a Rule must set exactly one rule", prefix)
+		return invalidDefinition("%s: a Rule must set exactly one rule", prefix)
 	}
 
 	switch {
 	case r.Str != nil:
-		return compileDynamicString(r.Str, t, joinRule(prefix, strKey))
+		return checkScalar(t, joinRule(prefix, strKey), StringKind, func(rule string) error {
+			_, err := compileStringRule(r.Str, rule)
+
+			return err
+		})
 	case r.Integer != nil:
-		return compileDynamicInteger(r.Integer, t, joinRule(prefix, integerKey))
+		return checkScalar(t, joinRule(prefix, integerKey), IntegerKind, func(rule string) error {
+			_, err := compileIntegerRule(r.Integer, rule)
+
+			return err
+		})
 	case r.Number != nil:
-		return compileDynamicNumber(r.Number, t, joinRule(prefix, numberKey))
+		return checkScalar(t, joinRule(prefix, numberKey), NumberKind, func(rule string) error {
+			_, err := compileNumberRule(r.Number, rule)
+
+			return err
+		})
 	case r.Enumeration != nil:
-		return compileDynamicEnum(r.Enumeration, t, joinRule(prefix, enumerationKey))
+		return checkScalar(t, joinRule(prefix, enumerationKey), EnumKind, func(rule string) error {
+			_, err := compileEnumRule(r.Enumeration, t.Enum, rule)
+
+			return err
+		})
 	case r.Items != nil:
-		return compileDynamicList(r.Items, t, joinRule(prefix, itemsKey))
+		return checkList(r.Items, t, joinRule(prefix, itemsKey))
 	}
 
-	return compileDynamicMap(r.Entries, t, joinRule(prefix, entriesKey))
+	return checkMap(r.Entries, t, joinRule(prefix, entriesKey))
+}
+
+func checkScalar(t Type, rule string, kind Kind, compile func(rule string) error) error {
+	if err := expectKind(t, rule, kind); err != nil {
+		return err
+	}
+
+	return compile(rule)
 }
 
 func joinRule(prefix, key string) string {
@@ -319,20 +317,6 @@ func (c *stringRule) appendViolations(s string, path Path, vs []*Violation) []*V
 	return r.vs
 }
 
-func compileDynamicString(r *String, t Type, rule string) (Checker[any], error) {
-	if err := expectKind(t, rule, StringKind); err != nil {
-		return nil, err
-	}
-
-	c, err := compileStringRule(r, rule)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return dynamic[string]{c: stringChecker[string]{r: c}}, nil
-}
-
 type integerRule struct {
 	rule       string
 	minimum    *int64
@@ -386,20 +370,6 @@ func (c *integerRule) appendViolations(i int64, path Path, vs []*Violation) []*V
 	}
 
 	return r.vs
-}
-
-func compileDynamicInteger(r *Integer, t Type, rule string) (Checker[any], error) {
-	if err := expectKind(t, rule, IntegerKind); err != nil {
-		return nil, err
-	}
-
-	c, err := compileIntegerRule(r, rule)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return dynamic[int64]{c: integerChecker[int64]{r: c}}, nil
 }
 
 // The tolerances absorb the rounding of the decimal steps, 0.3 / 0.1 being
@@ -466,20 +436,6 @@ func (c *numberRule) appendViolations(f float64, path Path, vs []*Violation) []*
 	}
 
 	return r.vs
-}
-
-func compileDynamicNumber(r *Number, t Type, rule string) (Checker[any], error) {
-	if err := expectKind(t, rule, NumberKind); err != nil {
-		return nil, err
-	}
-
-	c, err := compileNumberRule(r, rule)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return dynamic[float64]{c: numberChecker[float64]{r: c}}, nil
 }
 
 type enumRule struct {
@@ -573,20 +529,6 @@ func (c *enumRule) valueName(v int64) string {
 	return formatInt(v)
 }
 
-func compileDynamicEnum(r *Enum, t Type, rule string) (Checker[any], error) {
-	if err := expectKind(t, rule, EnumKind); err != nil {
-		return nil, err
-	}
-
-	c, err := compileEnumRule(r, t.Enum, rule)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return dynamic[int64]{c: enumChecker[int64]{r: c}}, nil
-}
-
 var uniqueKinds = []Kind{StringKind, BoolKind, IntegerKind, NumberKind, EnumKind}
 
 type listRule struct {
@@ -627,63 +569,32 @@ func (c *listRule) appendViolations(n int, duplicated bool, path Path, vs []*Vio
 	return r.vs
 }
 
-func compileDynamicList(r *List, t Type, rule string) (Checker[any], error) {
+func checkList(r *List, t Type, rule string) error {
 	if err := expectKind(t, rule, ListKind, SetKind); err != nil {
-		return nil, err
+		return err
 	}
 
 	if t.Elem == nil {
-		return nil, invalidDefinition("%s: the element type is unknown", rule)
+		return invalidDefinition("%s: the element type is unknown", rule)
 	}
 
-	lr, err := compileListRule(r, rule)
-
-	if err != nil {
-		return nil, err
+	if _, err := compileListRule(r, rule); err != nil {
+		return err
 	}
 
-	c := listChecker[[]any, any]{r: lr}
-
-	if r.GetUnique() {
-		if !slices.Contains(uniqueKinds, t.Elem.Kind) {
-			return nil, invalidDefinition(
-				"%s.unique: can not apply to the elements of type %s",
-				rule,
-				t.Elem.Kind,
-			)
-		}
-
-		c.duplicated = hasDuplicates
+	if r.GetUnique() && !slices.Contains(uniqueKinds, t.Elem.Kind) {
+		return invalidDefinition(
+			"%s.unique: can not apply to the elements of type %s",
+			rule,
+			t.Elem.Kind,
+		)
 	}
 
-	if r.Items != nil {
-		if c.items, err = compileRule(r.Items, *t.Elem, rule+".items"); err != nil {
-			return nil, err
-		}
+	if r.Items == nil {
+		return nil
 	}
 
-	return dynamic[[]any]{c: c}, nil
-}
-
-// hasDuplicates reports whether l holds duplicated scalars.
-func hasDuplicates(l []any) bool {
-	seen := make(map[any]struct{}, len(l))
-
-	for _, e := range l {
-		switch e.(type) {
-		case string, bool, int64, float64:
-		default:
-			continue
-		}
-
-		if _, ok := seen[e]; ok {
-			return true
-		}
-
-		seen[e] = struct{}{}
-	}
-
-	return false
+	return checkRule(r.Items, *t.Elem, rule+".items")
 }
 
 type mapRule struct {
@@ -720,130 +631,30 @@ func (c *mapRule) appendViolations(n int, path Path, vs []*Violation) []*Violati
 	return r.vs
 }
 
-func compileDynamicMap(r *Map, t Type, rule string) (Checker[any], error) {
+func checkMap(r *Map, t Type, rule string) error {
 	if err := expectKind(t, rule, MapKind); err != nil {
-		return nil, err
+		return err
 	}
 
 	if t.Key == nil || t.Value == nil {
-		return nil, invalidDefinition("%s: the key or value type is unknown", rule)
+		return invalidDefinition("%s: the key or value type is unknown", rule)
 	}
 
-	mr, err := compileMapRule(r, rule)
-
-	if err != nil {
-		return nil, err
+	if _, err := compileMapRule(r, rule); err != nil {
+		return err
 	}
-
-	c := entriesChecker{r: mr}
 
 	if r.Keys != nil {
-		if c.keys, err = compileRule(r.Keys, *t.Key, rule+".keys"); err != nil {
-			return nil, err
+		if err := checkRule(r.Keys, *t.Key, rule+".keys"); err != nil {
+			return err
 		}
 	}
 
-	if r.Values != nil {
-		if c.values, err = compileRule(r.Values, *t.Value, rule+".values"); err != nil {
-			return nil, err
-		}
+	if r.Values == nil {
+		return nil
 	}
 
-	return c, nil
-}
-
-// entriesChecker checks the entries of a map, in the order of the []MapEntry
-// value.
-type entriesChecker struct {
-	r      *mapRule
-	keys   Checker[any]
-	values Checker[any]
-}
-
-func (c entriesChecker) AppendViolations(v any, path Path, vs []*Violation) []*Violation {
-	entries, ok := v.([]MapEntry)
-
-	if !ok {
-		return append(vs, unexpected(path, c.r.rule, v))
-	}
-
-	vs = c.r.appendViolations(len(entries), path, vs)
-
-	for _, e := range entries {
-		p := path.Key(formatKey(e.Key))
-
-		if c.keys != nil {
-			vs = c.keys.AppendViolations(e.Key, p, vs)
-		}
-
-		if c.values != nil {
-			vs = c.values.AppendViolations(e.Value, p, vs)
-		}
-	}
-
-	return vs
-}
-
-func (c entriesChecker) prefixed(prefix string) Checker[any] {
-	c.r = c.r.withRule(joinRule(prefix, entriesKey))
-
-	if c.keys != nil {
-		c.keys = c.keys.prefixed(c.r.rule + ".keys")
-	}
-
-	if c.values != nil {
-		c.values = c.values.prefixed(c.r.rule + ".values")
-	}
-
-	return c
-}
-
-func (c entriesChecker) ruleName() string {
-	return c.r.rule
-}
-
-// dynamic checks the values of type T held by an any.
-type dynamic[T any] struct {
-	c Checker[T]
-}
-
-func (d dynamic[T]) AppendViolations(v any, path Path, vs []*Violation) []*Violation {
-	t, ok := v.(T)
-
-	if !ok {
-		return append(vs, unexpected(path, d.c.ruleName(), v))
-	}
-
-	return d.c.AppendViolations(t, path, vs)
-}
-
-func (d dynamic[T]) prefixed(prefix string) Checker[any] {
-	return dynamic[T]{c: d.c.prefixed(prefix)}
-}
-
-func (d dynamic[T]) ruleName() string {
-	return d.c.ruleName()
-}
-
-func unexpected(path Path, rule string, v any) *Violation {
-	return path.violation(rule, fmt.Sprintf("unexpected %T value", v))
-}
-
-// formatKey returns the text of a map key in a path, a string being quoted
-// as in JSON.
-func formatKey(k any) string {
-	switch k := k.(type) {
-	case string:
-		return quote(k)
-	case int64:
-		return formatInt(k)
-	case float64:
-		return formatFloat(k)
-	case bool:
-		return strconv.FormatBool(k)
-	}
-
-	return "?"
+	return checkRule(r.Values, *t.Value, rule+".values")
 }
 
 // quote quotes s as in JSON, without escaping the HTML characters.

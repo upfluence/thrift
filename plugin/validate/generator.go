@@ -265,7 +265,7 @@ func (g *generator) checker(st *structType, f *field, goName string) (checkerDat
 		return checkerData{}, err
 	}
 
-	if _, err := validate.CompileField(f.def, *t); err != nil {
+	if err := validate.CheckField(f.def, *t); err != nil {
 		return checkerData{}, err
 	}
 
