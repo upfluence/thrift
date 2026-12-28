@@ -93,7 +93,7 @@ jobs:
     if: github.ref == 'refs/heads/master'
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-26-intel, macos-26]
+        os: [ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -146,10 +146,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: thrift-ubuntu-24.04
-          path: dist/
-      - uses: actions/download-artifact@v4
-        with:
-          name: thrift-macos-26-intel
           path: dist/
       - uses: actions/download-artifact@v4
         with:
