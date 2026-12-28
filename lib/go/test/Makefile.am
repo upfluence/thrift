@@ -51,7 +51,7 @@ gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINCLUDETEST) \
 			ConflictNamespaceServiceTest.thrift
 	mkdir -p gen
 	test -f $(top_srcdir)/go.mod || printf 'module github.com/upfluence/thrift\n\ngo $(golang_version)\n' > $(top_srcdir)/go.mod
-	cd $(top_srcdir)/plugin/text-format && $(GO) build -o $(TEXTFORMAT_PLUGIN) .
+	cd $(top_srcdir)/plugin/text-format && $(GO) build -mod=mod -o $(TEXTFORMAT_PLUGIN) .
 	grep -v list.*map.*list.*map $(THRIFTTEST) | grep -v 'set<Insanity>' > ThriftTest.thrift
 	$(THRIFT) $(THRIFTARGS) -r IncludesTest.thrift
 	$(THRIFT) $(THRIFTARGS) BinaryKeyTest.thrift
