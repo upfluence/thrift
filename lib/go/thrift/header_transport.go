@@ -303,6 +303,11 @@ func (t *THeaderTransport) ReadContext(ctx Context) error {
 	return ReadContext(t.transport, ctx)
 }
 
+// Abort closes the underlying transport, without flushing.
+func (t *THeaderTransport) Abort() error {
+	return Abort(t.transport)
+}
+
 // ReadFrame tries to read the frame header, guess the client type, and handle
 // unframed clients.
 func (t *THeaderTransport) ReadFrame() error {

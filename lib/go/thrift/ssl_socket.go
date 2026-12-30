@@ -26,7 +26,7 @@ import (
 )
 
 type TSSLSocket struct {
-	conn net.Conn
+	conn socketConn
 	// hostPort contains host:port (e.g. "asdf.com:12345"). The field is
 	// only valid if addr is nil.
 	hostPort string
@@ -62,7 +62,7 @@ func NewTSSLSocketFromAddrTimeout(addr net.Addr, cfg *tls.Config, timeout time.D
 
 // Creates a TSSLSocket from an existing net.Conn
 func NewTSSLSocketFromConnTimeout(conn net.Conn, cfg *tls.Config, timeout time.Duration) *TSSLSocket {
-	return &TSSLSocket{conn: conn, addr: conn.RemoteAddr(), timeout: timeout, cfg: cfg}
+	return &TSSLSocket{conn: socketConn{conn: conn}, addr: conn.RemoteAddr(), timeout: timeout, cfg: cfg}
 }
 
 // Sets the socket timeout
@@ -71,92 +71,95 @@ func (p *TSSLSocket) SetTimeout(timeout time.Duration) error {
 	return nil
 }
 
-func (p *TSSLSocket) pushDeadline(read, write bool) {
+func (p *TSSLSocket) pushDeadline(conn net.Conn, read, write bool) {
 	var t time.Time
 	if p.timeout > 0 {
 		t = time.Now().Add(time.Duration(p.timeout))
 	}
 	if read && write {
-		p.conn.SetDeadline(t)
+		conn.SetDeadline(t)
 	} else if read {
-		p.conn.SetReadDeadline(t)
+		conn.SetReadDeadline(t)
 	} else if write {
-		p.conn.SetWriteDeadline(t)
+		conn.SetWriteDeadline(t)
 	}
 }
 
 // Connects the socket, creating a new socket object if necessary.
 func (p *TSSLSocket) Open() error {
-	var err error
+	network, addr := "tcp", p.hostPort
+
 	// If we have a hostname, we need to pass the hostname to tls.Dial for
 	// certificate hostname checks.
-	if p.hostPort != "" {
-		if p.conn, err = tls.DialWithDialer(&net.Dialer{
-			Timeout: p.timeout}, "tcp", p.hostPort, p.cfg); err != nil {
-			return NewTTransportException(NOT_OPEN, err.Error())
-		}
-	} else {
+	if p.hostPort == "" {
 		if p.IsOpen() {
 			return NewTTransportException(ALREADY_OPEN, "Socket already connected.")
 		}
+
 		if p.addr == nil {
 			return NewTTransportException(NOT_OPEN, "Cannot open nil address.")
 		}
-		if len(p.addr.Network()) == 0 {
+
+		network, addr = p.addr.Network(), p.addr.String()
+
+		if len(network) == 0 {
 			return NewTTransportException(NOT_OPEN, "Cannot open bad network name.")
 		}
-		if len(p.addr.String()) == 0 {
+
+		if len(addr) == 0 {
 			return NewTTransportException(NOT_OPEN, "Cannot open bad address.")
 		}
-		if p.conn, err = tls.DialWithDialer(&net.Dialer{
-			Timeout: p.timeout}, p.addr.Network(), p.addr.String(), p.cfg); err != nil {
-			return NewTTransportException(NOT_OPEN, err.Error())
-		}
 	}
+
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: p.timeout}, network, addr, p.cfg)
+
+	if err != nil {
+		return NewTTransportException(NOT_OPEN, err.Error())
+	}
+
+	p.conn.set(conn)
+
 	return nil
 }
 
 // Retrieve the underlying net.Conn
 func (p *TSSLSocket) Conn() net.Conn {
-	return p.conn
+	return p.conn.get()
 }
 
 // Returns true if the connection is open
 func (p *TSSLSocket) IsOpen() bool {
-	if p.conn == nil {
-		return false
-	}
-	return true
+	return p.conn.get() != nil
 }
 
 // Closes the socket.
 func (p *TSSLSocket) Close() error {
-	// Close the socket
-	if p.conn != nil {
-		err := p.conn.Close()
-		if err != nil {
-			return err
-		}
-		p.conn = nil
-	}
-	return nil
+	return p.conn.close()
 }
 
 func (p *TSSLSocket) Read(buf []byte) (int, error) {
-	if !p.IsOpen() {
+	conn := p.conn.get()
+
+	if conn == nil {
 		return 0, NewTTransportException(NOT_OPEN, "Connection not open")
 	}
-	p.pushDeadline(true, false)
-	n, err := p.conn.Read(buf)
+
+	p.pushDeadline(conn, true, false)
+
+	n, err := conn.Read(buf)
 	return n, NewTTransportExceptionFromError(err)
 }
 
 func (p *TSSLSocket) Write(buf []byte) (int, error) {
-	if !p.IsOpen() {
+	conn := p.conn.get()
+
+	if conn == nil {
 		return 0, NewTTransportException(NOT_OPEN, "Connection not open")
 	}
-	p.pushDeadline(false, true)
-	return p.conn.Write(buf)
+
+	p.pushDeadline(conn, false, true)
+
+	return conn.Write(buf)
 }
 
 func (p *TSSLSocket) Flush() error {
@@ -164,10 +167,13 @@ func (p *TSSLSocket) Flush() error {
 }
 
 func (p *TSSLSocket) Interrupt() error {
-	if !p.IsOpen() {
+	conn := p.conn.get()
+
+	if conn == nil {
 		return nil
 	}
-	return p.conn.Close()
+
+	return conn.Close()
 }
 
 func (p *TSSLSocket) RemainingBytes() (num_bytes uint64) {

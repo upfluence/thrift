@@ -58,6 +58,10 @@ func (p *TBufferedTransport) ReadContext(ctx Context) error {
 	return ReadContext(p.tp, ctx)
 }
 
+func (p *TBufferedTransport) Abort() error {
+	return Abort(p.tp)
+}
+
 func (p *TBufferedTransport) IsOpen() bool {
 	return p.tp.IsOpen()
 }

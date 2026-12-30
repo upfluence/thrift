@@ -34,8 +34,11 @@ type TFramedTransport struct {
 	buf       bytes.Buffer
 	reader    *bufio.Reader
 	frameSize uint32 //Current remaining size of the frame. if ==0 read next frame header
-	buffer    [4]byte
 	maxLength uint32
+
+	// A frame can be read while another one is written.
+	readHeader  [4]byte
+	writeHeader [4]byte
 }
 
 type tFramedTransportFactory struct {
@@ -47,6 +50,10 @@ func (p *TFramedTransport) WriteContext(_ Context) error { return nil }
 
 func (p *TFramedTransport) ReadContext(ctx Context) error {
 	return ReadContext(p.transport, ctx)
+}
+
+func (p *TFramedTransport) Abort() error {
+	return Abort(p.transport)
 }
 
 func NewTFramedTransportFactory(factory TTransportFactory) TTransportFactory {
@@ -154,7 +161,7 @@ func (p *TFramedTransport) WriteString(s string) (n int, err error) {
 
 func (p *TFramedTransport) Flush() error {
 	size := p.buf.Len()
-	buf := p.buffer[:4]
+	buf := p.writeHeader[:]
 	binary.BigEndian.PutUint32(buf, uint32(size))
 	_, err := p.transport.Write(buf)
 	if err != nil {
@@ -173,7 +180,7 @@ func (p *TFramedTransport) Flush() error {
 }
 
 func (p *TFramedTransport) readFrameHeader() (uint32, error) {
-	buf := p.buffer[:4]
+	buf := p.readHeader[:]
 	if _, err := io.ReadFull(p.reader, buf); err != nil {
 		return 0, err
 	}

@@ -22,6 +22,7 @@ package thrift
 import (
 	"bufio"
 	"io"
+	"sync/atomic"
 )
 
 // StreamTransport is a Transport made of an io.Reader and/or an io.Writer
@@ -29,7 +30,10 @@ type StreamTransport struct {
 	io.Reader
 	io.Writer
 	isReadWriter bool
-	closed       bool
+
+	// closed is all that Close changes, for it to be called while the
+	// transport is read or written by another goroutine.
+	closed atomic.Bool
 }
 
 type StreamTransportFactory struct {
@@ -41,7 +45,7 @@ type StreamTransportFactory struct {
 func (p *StreamTransportFactory) GetTransport(trans TTransport) TTransport {
 	if trans != nil {
 		t, ok := trans.(*StreamTransport)
-		if ok {
+		if ok && !t.closed.Load() {
 			if t.isReadWriter {
 				return NewStreamTransportRW(t.Reader.(io.ReadWriter))
 			}
@@ -54,6 +58,9 @@ func (p *StreamTransportFactory) GetTransport(trans TTransport) TTransport {
 			if t.Reader == nil && t.Writer != nil {
 				return NewStreamTransportW(t.Writer)
 			}
+		}
+
+		if ok {
 			return &StreamTransport{}
 		}
 	}
@@ -94,12 +101,12 @@ func NewStreamTransportRW(rw io.ReadWriter) *StreamTransport {
 }
 
 func (p *StreamTransport) IsOpen() bool {
-	return !p.closed
+	return !p.closed.Load()
 }
 
 // implicitly opened on creation, can't be reopened once closed
 func (p *StreamTransport) Open() error {
-	if !p.closed {
+	if !p.closed.Load() {
 		return NewTTransportException(ALREADY_OPEN, "StreamTransport already open.")
 	} else {
 		return NewTTransportException(NOT_OPEN, "cannot reopen StreamTransport.")
@@ -110,10 +117,9 @@ func (p *StreamTransport) WriteContext(_ Context) error { return nil }
 
 // Closes both the input and output streams.
 func (p *StreamTransport) Close() error {
-	if p.closed {
+	if p.closed.Swap(true) {
 		return NewTTransportException(NOT_OPEN, "StreamTransport already closed.")
 	}
-	p.closed = true
 	closedReader := false
 	if p.Reader != nil {
 		c, ok := p.Reader.(io.Closer)
@@ -124,7 +130,6 @@ func (p *StreamTransport) Close() error {
 				return e
 			}
 		}
-		p.Reader = nil
 	}
 	if p.Writer != nil && (!closedReader || !p.isReadWriter) {
 		c, ok := p.Writer.(io.Closer)
@@ -134,14 +139,13 @@ func (p *StreamTransport) Close() error {
 				return e
 			}
 		}
-		p.Writer = nil
 	}
 	return nil
 }
 
 // Flushes the underlying output stream if not null.
 func (p *StreamTransport) Flush() error {
-	if p.Writer == nil {
+	if p.Writer == nil || p.closed.Load() {
 		return NewTTransportException(NOT_OPEN, "Cannot flush null outputStream")
 	}
 	f, ok := p.Writer.(Flusher)
@@ -155,7 +159,7 @@ func (p *StreamTransport) Flush() error {
 }
 
 func (p *StreamTransport) Read(c []byte) (n int, err error) {
-	if p.Reader == nil {
+	if p.Reader == nil || p.closed.Load() {
 		err = NewTTransportException(NOT_OPEN, "Cannot read from null reader")
 		return
 	}
@@ -168,7 +172,7 @@ func (p *StreamTransport) Read(c []byte) (n int, err error) {
 }
 
 func (p *StreamTransport) ReadByte() (c byte, err error) {
-	if p.Reader == nil {
+	if p.Reader == nil || p.closed.Load() {
 		err = NewTTransportException(NOT_OPEN, "Cannot read from null reader")
 		return
 	}
@@ -186,7 +190,7 @@ func (p *StreamTransport) ReadByte() (c byte, err error) {
 }
 
 func (p *StreamTransport) Write(c []byte) (n int, err error) {
-	if p.Writer == nil {
+	if p.Writer == nil || p.closed.Load() {
 		err = NewTTransportException(NOT_OPEN, "Cannot write null writer")
 		return
 	}
@@ -199,7 +203,7 @@ func (p *StreamTransport) Write(c []byte) (n int, err error) {
 }
 
 func (p *StreamTransport) WriteByte(c byte) (err error) {
-	if p.Writer == nil {
+	if p.Writer == nil || p.closed.Load() {
 		err = NewTTransportException(NOT_OPEN, "Cannot write null writer")
 		return
 	}
@@ -217,7 +221,7 @@ func (p *StreamTransport) WriteByte(c byte) (err error) {
 }
 
 func (p *StreamTransport) WriteString(s string) (n int, err error) {
-	if p.Writer == nil {
+	if p.Writer == nil || p.closed.Load() {
 		err = NewTTransportException(NOT_OPEN, "Cannot write null writer")
 		return
 	}

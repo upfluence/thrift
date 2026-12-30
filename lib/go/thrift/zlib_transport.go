@@ -132,3 +132,8 @@ func (z *TZlibTransport) WriteContext(ctx Context) error {
 func (z *TZlibTransport) ReadContext(ctx Context) error {
 	return ReadContext(z.transport, ctx)
 }
+
+// Abort closes the underlying transport, without flushing.
+func (z *TZlibTransport) Abort() error {
+	return Abort(z.transport)
+}

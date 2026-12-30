@@ -1,7 +1,6 @@
 package thrift
 
 import (
-	"fmt"
 	"io"
 )
 
@@ -13,75 +12,48 @@ type TInboundStream interface {
 
 type tInboundStream struct {
 	tBaseStream
-
-	messageType TMessageType
 }
 
 func newTClientInboundStream(name string, seqID int32, in, out TProtocol, cl *TSyncClient) *tInboundStream {
-	return &tInboundStream{
-		tBaseStream: newTClientBaseStream(name, seqID, in, out, SERVER_STREAM_GOAWAY, cl),
-		messageType: SERVER_STREAM_MESSAGE,
+	s := &tInboundStream{
+		tBaseStream: newTBaseStream(cl.streamTimeouts, name, seqID, in, out, SERVER_STREAM_MESSAGE),
 	}
+
+	s.bindClient(cl)
+
+	return s
 }
 
-func newTServerInboundStream(name string, seqID int32, in, out TProtocol) *tInboundStream {
+func newTServerInboundStream(ts StreamTimeouts, name string, seqID int32, in, out TProtocol) *tInboundStream {
 	return &tInboundStream{
-		tBaseStream: newTServerBaseStream(name, seqID, in, out, CLIENT_STREAM_GOAWAY),
-		messageType: CLIENT_STREAM_MESSAGE,
+		tBaseStream: newTBaseStream(ts, name, seqID, in, out, CLIENT_STREAM_MESSAGE),
 	}
 }
 
 func (s *tInboundStream) Close() error {
-	defer s.close()
-
-	var err error
-
-	s.goAwayOnce.Do(func() {
-		err = s.writeGoAway()
-
-		if err != nil {
-			return
-		}
-
-		err = s.readGoAwayACK()
-	})
-
-	return nil
-}
-
-func (s *tInboundStream) readGoAwayACK() error {
-	mt, err := s.readShell()
-
-	if err != nil {
-		return err
-	}
-
-	if mt != s.goAwayACKType {
-		return fmt.Errorf("invalid go away ack")
-	}
-
-	return nil
+	return s.goAway(s.readUntilOver)
 }
 
 func (s *tInboundStream) Receive(ctx Context, req TRequest) error {
-	var typeID, err = s.readMessageBegin(ctx)
+	begun, err := s.readMessage(ctx, func(typeID TMessageType) error {
+		if typeID == s.messageType {
+			defer s.in.ReadMessageEnd() //nolint:errcheck
 
-	if err != nil {
+			return req.Read(s.in)
+		}
+
+		if err := s.readGoAway(typeID); err != nil {
+			return err
+		}
+
+		// Both sides are closing the stream, what is left of it is read by the
+		// Close of this one.
+		return io.EOF
+	})
+
+	if !begun {
 		return parseStreamingError(err)
 	}
 
-	switch typeID {
-	case s.messageType:
-		defer s.in.ReadMessageEnd()
-		return req.Read(s.in)
-	case s.goAwayType:
-		s.in.ReadMessageEnd()
-		s.writeGoAwayACK()
-		s.goAwayOnce.Do(func() {})
-		s.close()
-		return io.EOF
-	default:
-		s.in.ReadMessageEnd()
-		return fmt.Errorf("unexpected messaege type: %v", typeID)
-	}
+	return err
 }

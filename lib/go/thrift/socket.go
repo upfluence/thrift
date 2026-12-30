@@ -25,7 +25,7 @@ import (
 )
 
 type TSocket struct {
-	conn    net.Conn
+	conn    socketConn
 	addr    net.Addr
 	timeout time.Duration
 }
@@ -57,7 +57,7 @@ func NewTSocketFromAddrTimeout(addr net.Addr, timeout time.Duration) *TSocket {
 
 // Creates a TSocket from an existing net.Conn
 func NewTSocketFromConnTimeout(conn net.Conn, timeout time.Duration) *TSocket {
-	return &TSocket{conn: conn, addr: conn.RemoteAddr(), timeout: timeout}
+	return &TSocket{conn: socketConn{conn: conn}, addr: conn.RemoteAddr(), timeout: timeout}
 }
 
 func (p *TSocket) WriteContext(_ Context) error { return nil }
@@ -68,17 +68,17 @@ func (p *TSocket) SetTimeout(timeout time.Duration) error {
 	return nil
 }
 
-func (p *TSocket) pushDeadline(read, write bool) {
+func (p *TSocket) pushDeadline(conn net.Conn, read, write bool) {
 	var t time.Time
 	if p.timeout > 0 {
 		t = time.Now().Add(time.Duration(p.timeout))
 	}
 	if read && write {
-		p.conn.SetDeadline(t)
+		conn.SetDeadline(t)
 	} else if read {
-		p.conn.SetReadDeadline(t)
+		conn.SetReadDeadline(t)
 	} else if write {
-		p.conn.SetWriteDeadline(t)
+		conn.SetWriteDeadline(t)
 	}
 }
 
@@ -96,37 +96,31 @@ func (p *TSocket) Open() error {
 	if len(p.addr.String()) == 0 {
 		return NewTTransportException(NOT_OPEN, "Cannot open bad address.")
 	}
-	var err error
-	if p.conn, err = net.DialTimeout(p.addr.Network(), p.addr.String(), p.timeout); err != nil {
+
+	conn, err := net.DialTimeout(p.addr.Network(), p.addr.String(), p.timeout)
+
+	if err != nil {
 		return NewTTransportException(NOT_OPEN, err.Error())
 	}
+
+	p.conn.set(conn)
+
 	return nil
 }
 
 // Retrieve the underlying net.Conn
 func (p *TSocket) Conn() net.Conn {
-	return p.conn
+	return p.conn.get()
 }
 
 // Returns true if the connection is open
 func (p *TSocket) IsOpen() bool {
-	if p.conn == nil {
-		return false
-	}
-	return true
+	return p.conn.get() != nil
 }
 
 // Closes the socket.
 func (p *TSocket) Close() error {
-	// Close the socket
-	if p.conn != nil {
-		err := p.conn.Close()
-		if err != nil {
-			return err
-		}
-		p.conn = nil
-	}
-	return nil
+	return p.conn.close()
 }
 
 // Returns the remote address of the socket.
@@ -135,20 +129,28 @@ func (p *TSocket) Addr() net.Addr {
 }
 
 func (p *TSocket) Read(buf []byte) (int, error) {
-	if !p.IsOpen() {
+	conn := p.conn.get()
+
+	if conn == nil {
 		return 0, NewTTransportException(NOT_OPEN, "Connection not open")
 	}
-	p.pushDeadline(true, false)
-	n, err := p.conn.Read(buf)
+
+	p.pushDeadline(conn, true, false)
+
+	n, err := conn.Read(buf)
 	return n, NewTTransportExceptionFromError(err)
 }
 
 func (p *TSocket) Write(buf []byte) (int, error) {
-	if !p.IsOpen() {
+	conn := p.conn.get()
+
+	if conn == nil {
 		return 0, NewTTransportException(NOT_OPEN, "Connection not open")
 	}
-	p.pushDeadline(false, true)
-	return p.conn.Write(buf)
+
+	p.pushDeadline(conn, false, true)
+
+	return conn.Write(buf)
 }
 
 func (p *TSocket) Flush() error {
@@ -156,10 +158,13 @@ func (p *TSocket) Flush() error {
 }
 
 func (p *TSocket) Interrupt() error {
-	if !p.IsOpen() {
+	conn := p.conn.get()
+
+	if conn == nil {
 		return nil
 	}
-	return p.conn.Close()
+
+	return conn.Close()
 }
 
 func (p *TSocket) RemainingBytes() (num_bytes uint64) {

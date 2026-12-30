@@ -20,6 +20,7 @@ package thrift
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/upfluence/errors"
 )
@@ -32,16 +33,54 @@ type TProcessor interface {
 	AddProcessor(string, TProcessorFunction)
 }
 
+// StreamTimeoutsProvider is implemented by the processors that set the timeouts
+// of the streams they serve. The other ones get the default timeouts.
+type StreamTimeoutsProvider interface {
+	GetStreamTimeouts() StreamTimeouts
+}
+
 type TStandardProcessor struct {
 	ProcessorMap map[string]TProcessorFunction
 	Middlewares  []TMiddleware
+
+	streamTimeouts StreamTimeouts
 }
 
-func NewTStandardProcessor(ms []TMiddleware) *TStandardProcessor {
-	return &TStandardProcessor{
-		Middlewares:  ms,
-		ProcessorMap: make(map[string]TProcessorFunction),
+type TStandardProcessorOption = func(*TStandardProcessor)
+
+// WithProcessorStreamHandshakeTimeout sets how long the streams served by the
+// processor wait for the answer to their go away, see
+// DefaultStreamHandshakeTimeout.
+func WithProcessorStreamHandshakeTimeout(d time.Duration) TStandardProcessorOption {
+	return func(p *TStandardProcessor) {
+		p.streamTimeouts.Handshake = d
 	}
+}
+
+// WithProcessorStreamIdleTimeout sets how long the streams served by the
+// processor can stay quiet, see DefaultStreamIdleTimeout.
+func WithProcessorStreamIdleTimeout(d time.Duration) TStandardProcessorOption {
+	return func(p *TStandardProcessor) {
+		p.streamTimeouts.Idle = d
+	}
+}
+
+func NewTStandardProcessor(ms []TMiddleware, opts ...TStandardProcessorOption) *TStandardProcessor {
+	p := &TStandardProcessor{
+		Middlewares:    ms,
+		ProcessorMap:   make(map[string]TProcessorFunction),
+		streamTimeouts: defaultStreamTimeouts(),
+	}
+
+	for _, opt := range opts {
+		opt(p)
+	}
+
+	return p
+}
+
+func (p *TStandardProcessor) GetStreamTimeouts() StreamTimeouts {
+	return p.streamTimeouts
 }
 
 func (p *TStandardProcessor) GetMiddlewares() []TMiddleware {
@@ -81,13 +120,22 @@ type TBaseProcessorFunction struct {
 	fname      string
 	argBuilder func() TRequest
 	middleware TStreamingMiddleware
+
+	streamTimeouts StreamTimeouts
 }
 
 func NewTBaseProcessorFunction(p TProcessor, fname string, builder func() TRequest) *TBaseProcessorFunction {
+	ts := defaultStreamTimeouts()
+
+	if stp, ok := p.(StreamTimeoutsProvider); ok {
+		ts = stp.GetStreamTimeouts()
+	}
+
 	return &TBaseProcessorFunction{
-		fname:      fname,
-		argBuilder: builder,
-		middleware: WrapMiddlewares(p.GetMiddlewares()),
+		fname:          fname,
+		argBuilder:     builder,
+		middleware:     WrapMiddlewares(p.GetMiddlewares()),
+		streamTimeouts: ts,
 	}
 }
 
@@ -226,6 +274,25 @@ func (p *TUnaryProcessorFunction) Process(ctx Context, seqID int32, in, out TPro
 	)
 }
 
+// serveStream answers the call that opens a stream, and serves the stream until
+// it is over. One that was refused is not opened: what the other side got is the
+// exception, and nothing of a stream is to follow it on the connection.
+func (p *TBaseProcessorFunction) serveStream(ctx Context, s tStream, out TProtocol, seqID int32, res TResponse, err error) (bool, TException) {
+	ok, err := p.writeResponse(out, seqID, res, err)
+
+	if !ok || err != nil {
+		s.end(false)
+
+		return ok, err
+	}
+
+	s.ready()
+
+	defer s.Close() //nolint:errcheck
+
+	return s.wait(ctx)
+}
+
 type TStreamServerHandler interface {
 	Handle(Context, TRequest, TOutboundStream) (TResponse, error)
 }
@@ -249,7 +316,7 @@ func (p *TStreamServerProcessorFunction) Process(ctx Context, seqID int32, in, o
 		return false, err
 	}
 
-	stream := newTServerOutboundStream(p.fname, seqID, in, out)
+	stream := newTServerOutboundStream(p.streamTimeouts, p.fname, seqID, in, out)
 
 	res, err := p.middleware.HandleOutboundStream(
 		ctx,
@@ -262,22 +329,7 @@ func (p *TStreamServerProcessorFunction) Process(ctx Context, seqID int32, in, o
 		},
 	)
 
-	ok, err := p.writeResponse(out, seqID, res, err)
-
-	stream.ready()
-
-	defer stream.Close()
-
-	if !ok || err != nil {
-		return ok, err
-	}
-
-	select {
-	case <-ctx.Done():
-		return true, ctx.Err()
-	case <-stream.closec:
-		return true, nil
-	}
+	return p.serveStream(ctx, stream, out, seqID, res, err)
 }
 
 type TStreamClientHandler interface {
@@ -303,7 +355,7 @@ func (p *TStreamClientProcessorFunction) Process(ctx Context, seqID int32, in, o
 		return false, err
 	}
 
-	stream := newTServerInboundStream(p.fname, seqID, in, out)
+	stream := newTServerInboundStream(p.streamTimeouts, p.fname, seqID, in, out)
 
 	res, err := p.middleware.HandleInboundStream(
 		ctx,
@@ -315,22 +367,8 @@ func (p *TStreamClientProcessorFunction) Process(ctx Context, seqID int32, in, o
 			return p.handler.Handle(ctx, req, s)
 		},
 	)
-	ok, err := p.writeResponse(out, seqID, res, err)
 
-	stream.ready()
-
-	defer stream.Close()
-
-	if !ok || err != nil {
-		return ok, err
-	}
-
-	select {
-	case <-ctx.Done():
-		return true, ctx.Err()
-	case <-stream.closec:
-		return true, nil
-	}
+	return p.serveStream(ctx, stream, out, seqID, res, err)
 }
 
 type TStreamBidiHandler interface {
@@ -356,7 +394,7 @@ func (p *TStreamBidiProcessorFunction) Process(ctx Context, seqID int32, in, out
 		return false, err
 	}
 
-	bidiStream := newTServerBidiStream(p.fname, seqID, in, out)
+	bidiStream := newTServerBidiStream(p.streamTimeouts, p.fname, seqID, in, out)
 
 	res, err := p.middleware.HandleBidiStream(
 		ctx,
@@ -369,20 +407,6 @@ func (p *TStreamBidiProcessorFunction) Process(ctx Context, seqID int32, in, out
 			return p.handler.Handle(ctx, req, is, os)
 		},
 	)
-	ok, err := p.writeResponse(out, seqID, res, err)
 
-	bidiStream.ready()
-
-	defer bidiStream.Close()
-
-	if !ok || err != nil {
-		return ok, err
-	}
-
-	select {
-	case <-ctx.Done():
-		return true, ctx.Err()
-	case <-bidiStream.closec:
-		return true, nil
-	}
+	return p.serveStream(ctx, bidiStream, out, seqID, res, err)
 }

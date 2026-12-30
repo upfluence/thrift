@@ -3,6 +3,7 @@ package thrift
 import (
 	"fmt"
 	"sync"
+	"time"
 )
 
 type TClientFactory interface {
@@ -41,15 +42,54 @@ type TSyncClient struct {
 	seqID int32
 
 	middleware TStreamingMiddleware
+
+	streamTimeouts StreamTimeouts
+}
+
+type TSyncClientOption = func(*TSyncClient)
+
+// WithMiddlewares sets the middlewares of the client, replacing the previous
+// ones.
+func WithMiddlewares(ms ...TMiddleware) TSyncClientOption {
+	return func(c *TSyncClient) {
+		c.middleware = WrapMiddlewares(ms)
+	}
+}
+
+// WithStreamHandshakeTimeout sets how long the streams of the client wait for
+// the answer to their go away, see DefaultStreamHandshakeTimeout.
+func WithStreamHandshakeTimeout(d time.Duration) TSyncClientOption {
+	return func(c *TSyncClient) {
+		c.streamTimeouts.Handshake = d
+	}
+}
+
+// WithStreamIdleTimeout sets how long the streams of the client can stay quiet,
+// see DefaultStreamIdleTimeout.
+func WithStreamIdleTimeout(d time.Duration) TSyncClientOption {
+	return func(c *TSyncClient) {
+		c.streamTimeouts.Idle = d
+	}
 }
 
 func NewTSyncClient(t TTransport, f TProtocolFactory, ms ...TMiddleware) *TSyncClient {
-	return &TSyncClient{
-		trans:      t,
-		in:         f.GetProtocol(t),
-		out:        f.GetProtocol(t),
-		middleware: WrapMiddlewares(ms),
+	return NewTSyncClientWithOptions(t, f, WithMiddlewares(ms...))
+}
+
+func NewTSyncClientWithOptions(t TTransport, f TProtocolFactory, opts ...TSyncClientOption) *TSyncClient {
+	c := &TSyncClient{
+		trans:          t,
+		in:             f.GetProtocol(t),
+		out:            f.GetProtocol(t),
+		middleware:     WrapMiddlewares(nil),
+		streamTimeouts: defaultStreamTimeouts(),
 	}
+
+	for _, opt := range opts {
+		opt(c)
+	}
+
+	return c
 }
 
 func send(ctx Context, oprot TProtocol, seqID int32, method string, args TRequest, mType TMessageType) error {
@@ -167,18 +207,33 @@ func (c *TSyncClient) CallUnary(ctx Context, method string, req TRequest) error 
 	)
 }
 
-func (c *TSyncClient) rpcStream(ctx Context, method string, req TRequest, res TResponse) error {
-	if err := send(ctx, c.in, c.seqID, method, req, CALL); err != nil {
-		c.mu.Unlock()
+type streamCall func(Context, TRequest) (TResponse, error)
+
+// openStream opens a stream with a call, which open makes through the
+// middlewares. They can refuse the stream before or after the other side opened
+// it: the connection is given back in the first case, and dropped in the second
+// one, as the other side is using it for the stream.
+func (c *TSyncClient) openStream(s tStream, method string, res TResponse, open func(streamCall) (TResponse, error)) error {
+	var opened bool
+
+	_, err := open(func(ctx Context, req TRequest) (TResponse, error) {
+		if err := send(ctx, c.in, c.seqID, method, req, CALL); err != nil {
+			return res, err
+		}
+
+		err := recv(ctx, c.out, c.seqID, method, res)
+		opened = err == nil
+
+		return res, err
+	})
+
+	if err != nil || !opened {
+		s.end(opened)
 
 		return err
 	}
 
-	if err := recv(ctx, c.out, c.seqID, method, res); err != nil {
-		c.mu.Unlock()
-
-		return err
-	}
+	s.ready()
 
 	return nil
 }
@@ -193,20 +248,20 @@ func (c *TSyncClient) StreamClient(ctx Context, method string, req TRequest, res
 		wrappedStream TOutboundStream = originalStream
 	)
 
-	_, err := c.middleware.HandleOutboundStream(
-		ctx,
-		method,
-		c.seqID,
-		req,
-		originalStream,
-		func(ctx Context, req TRequest, s TOutboundStream) (TResponse, error) {
-			wrappedStream = s
+	err := c.openStream(originalStream, method, res, func(call streamCall) (TResponse, error) {
+		return c.middleware.HandleOutboundStream(
+			ctx,
+			method,
+			c.seqID,
+			req,
+			originalStream,
+			func(ctx Context, req TRequest, s TOutboundStream) (TResponse, error) {
+				wrappedStream = s
 
-			return res, c.rpcStream(ctx, method, req, res)
-		},
-	)
-
-	originalStream.ready()
+				return call(ctx, req)
+			},
+		)
+	})
 
 	return wrappedStream, err
 }
@@ -221,20 +276,20 @@ func (c *TSyncClient) StreamServer(ctx Context, method string, req TRequest, res
 		wrappedStream TInboundStream = originalStream
 	)
 
-	_, err := c.middleware.HandleInboundStream(
-		ctx,
-		method,
-		c.seqID,
-		req,
-		originalStream,
-		func(ctx Context, req TRequest, s TInboundStream) (TResponse, error) {
-			wrappedStream = s
+	err := c.openStream(originalStream, method, res, func(call streamCall) (TResponse, error) {
+		return c.middleware.HandleInboundStream(
+			ctx,
+			method,
+			c.seqID,
+			req,
+			originalStream,
+			func(ctx Context, req TRequest, s TInboundStream) (TResponse, error) {
+				wrappedStream = s
 
-			return res, c.rpcStream(ctx, method, req, res)
-		},
-	)
-
-	originalStream.ready()
+				return call(ctx, req)
+			},
+		)
+	})
 
 	return wrappedStream, err
 }
@@ -250,22 +305,22 @@ func (c *TSyncClient) StreamBidi(ctx Context, method string, req TRequest, res T
 		outboundStream TOutboundStream = &tOutboundBidiStream{tBidiStream: bidiStream}
 	)
 
-	_, err := c.middleware.HandleBidiStream(
-		ctx,
-		method,
-		c.seqID,
-		req,
-		inboundStream,
-		outboundStream,
-		func(ctx Context, req TRequest, is TInboundStream, os TOutboundStream) (TResponse, error) {
-			inboundStream = is
-			outboundStream = os
+	err := c.openStream(bidiStream, method, res, func(call streamCall) (TResponse, error) {
+		return c.middleware.HandleBidiStream(
+			ctx,
+			method,
+			c.seqID,
+			req,
+			inboundStream,
+			outboundStream,
+			func(ctx Context, req TRequest, is TInboundStream, os TOutboundStream) (TResponse, error) {
+				inboundStream = is
+				outboundStream = os
 
-			return res, c.rpcStream(ctx, method, req, res)
-		},
-	)
-
-	bidiStream.ready()
+				return call(ctx, req)
+			},
+		)
+	})
 
 	return inboundStream, outboundStream, err
 }
