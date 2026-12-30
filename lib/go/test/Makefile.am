@@ -35,6 +35,7 @@ gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINCLUDETEST) \
 			ServicesTest.thrift \
 			GoTagTest.thrift \
 			TypedefFieldTest.thrift \
+			ConstantFieldsTest.thrift \
 			RefAnnotationFieldsTest.thrift \
 			UnionDefaultValueTest.thrift \
 			UnionBinaryTest.thrift \
@@ -62,6 +63,7 @@ gopath.stamp: $(THRIFT) $(THRIFTTEST) $(TEXTTEST) $(TEXTINCLUDETEST) \
 	$(THRIFT) $(THRIFTARGS) ServicesTest.thrift
 	$(THRIFT) $(THRIFTARGS) GoTagTest.thrift
 	$(THRIFT) $(THRIFTARGS) TypedefFieldTest.thrift
+	$(THRIFT) $(THRIFTARGS) ConstantFieldsTest.thrift
 	$(THRIFT) $(THRIFTARGS) RefAnnotationFieldsTest.thrift
 	$(THRIFT) $(THRIFTARGS) UnionDefaultValueTest.thrift
 	$(THRIFT) $(THRIFTARGS) UnionBinaryTest.thrift
@@ -104,6 +106,7 @@ EXTRA_DIST = \
 	UnionBinaryTest.thrift \
 	ServicesTest.thrift \
 	TypedefFieldTest.thrift \
+	ConstantFieldsTest.thrift \
 	ErrorTest.thrift \
 	NamesTest.thrift \
 	InitialismsTest.thrift \

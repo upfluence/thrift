@@ -124,7 +124,8 @@ public:
   void generate_xception(t_struct* txception) override;
   void generate_service(t_service* tservice) override;
 
-  std::string render_const_value(t_type* type, t_const_value* value, const string& name, bool is_optional = false);
+  std::string render_const_value(t_type* type, t_const_value* value, const string& name);
+  std::string render_pointer_to(t_type* type, const string& value);
 
   /**
    * Struct generation code
@@ -1133,66 +1134,39 @@ void t_go_generator::generate_const(t_const* tconst) {
  * is NOT performed in this function as it is always run beforehand using the
  * validate_types method in main.cc
  */
-string t_go_generator::render_const_value(t_type* type, t_const_value* value, const string& name, bool is_optional) {
+string t_go_generator::render_const_value(t_type* type, t_const_value* value, const string& name) {
   type = get_true_type(type);
   std::ostringstream out;
 
   if (type->is_base_type()) {
     t_base_type::t_base tbase = ((t_base_type*)type)->get_base();
-    std::ostringstream go_value;
-    std::string ptr_method;
-
-    if (is_optional) {
-      out << "thrift.";
-    }
 
     switch (tbase) {
     case t_base_type::TYPE_VOID:
     case t_base_type::TYPE_STRING:
       if (((t_base_type*)type)->is_binary()) {
-        ptr_method = "ByteSlicePtr";
-        go_value << "[]byte(\"" << get_escaped_string(value) << "\")";
+        out << "[]byte(\"" << get_escaped_string(value) << "\")";
       } else {
-        ptr_method = "StringPtr";
-        go_value << '"' << get_escaped_string(value) << '"';
+        out << '"' << get_escaped_string(value) << '"';
       }
 
       break;
     case t_base_type::TYPE_BOOL:
-      ptr_method = "BoolPtr";
-      go_value << (value->get_integer() > 0 ? "true" : "false");
+      out << (value->get_integer() > 0 ? "true" : "false");
       break;
     case t_base_type::TYPE_I8:
-      ptr_method = "Int8Ptr";
     case t_base_type::TYPE_I16:
-      ptr_method = "Int16Ptr";
     case t_base_type::TYPE_I32:
-      ptr_method = "Int32Ptr";
     case t_base_type::TYPE_I64:
-      if (ptr_method == "") {
-        ptr_method = "Int64Ptr";
-      }
-
-      go_value << value->get_integer();
+      out << value->get_integer();
       break;
 
     case t_base_type::TYPE_DOUBLE:
-      ptr_method = "Float64Ptr";
       if (value->get_type() == t_const_value::CV_INTEGER) {
-        go_value << value->get_integer();
+        out << value->get_integer();
       } else {
-        go_value << value->get_double();
+        out << value->get_double();
       }
-    }
-
-    if (is_optional) {
-      out << ptr_method << "(";
-    }
-
-    out << go_value.str();
-
-    if (is_optional) {
-      out << ")";
     }
   } else if (type->is_enum()) {
     indent(out) << value->get_integer();
@@ -1219,14 +1193,15 @@ string t_go_generator::render_const_value(t_type* type, t_const_value* value, co
       }
 
       t_type* field_type = field->get_type();
+      t_type* true_type = get_true_type(field_type);
+      string field_value = render_const_value(field_type, v_iter->second, name);
 
-      if (field_type->is_base_type() || field_type->is_enum()) {
-        out << endl << indent() << publicize(v_iter->first->get_string()) << ": "
-            << render_const_value(field_type, v_iter->second, name, field->get_req() == t_field::e_req::T_OPTIONAL) << ",";
-      } else {
-        out << endl << indent() << publicize(v_iter->first->get_string()) << ": "
-            << render_const_value(field_type, v_iter->second, name) << ",";
+      // The structs are already rendered as pointers.
+      if (is_pointer_field(field) && (true_type->is_base_type() || true_type->is_enum())) {
+        field_value = render_pointer_to(field_type, field_value);
       }
+
+      out << endl << indent() << publicize(v_iter->first->get_string()) << ": " << field_value << ",";
     }
 
     out << endl << "}";
@@ -1277,6 +1252,46 @@ string t_go_generator::render_const_value(t_type* type, t_const_value* value, co
   }
 
   return out.str();
+}
+
+/**
+ * Renders a pointer to value, a rendered constant of a base type, an enum or a
+ * typedef of them.
+ */
+string t_go_generator::render_pointer_to(t_type* type, const string& value) {
+  if (type->is_typedef() || type->is_enum()) {
+    return type_to_go_type(type) + "Ptr(" + value + ")";
+  }
+
+  string func;
+
+  switch (((t_base_type*)type)->get_base()) {
+  case t_base_type::TYPE_VOID:
+    throw "";
+  case t_base_type::TYPE_STRING:
+    func = type->is_binary() ? "ByteSlicePtr" : "StringPtr";
+    break;
+  case t_base_type::TYPE_BOOL:
+    func = "BoolPtr";
+    break;
+  case t_base_type::TYPE_I8:
+    func = "Int8Ptr";
+    break;
+  case t_base_type::TYPE_I16:
+    func = "Int16Ptr";
+    break;
+  case t_base_type::TYPE_I32:
+    func = "Int32Ptr";
+    break;
+  case t_base_type::TYPE_I64:
+    func = "Int64Ptr";
+    break;
+  case t_base_type::TYPE_DOUBLE:
+    func = "Float64Ptr";
+    break;
+  }
+
+  return "thrift." + func + "(" + value + ")";
 }
 
 /**
