@@ -111,9 +111,12 @@ jobs:
       - name: Generate build configuration
         env:
           THRIFT_VERSION: ${{ needs.compute-version.outputs.version }}
+          # Static on Linux, to run on any distribution. macOS has no static libc.
+          LINKER_FLAGS: ${{ startsWith(matrix.os, 'ubuntu') && '-static -s' || '' }}
         run: |
           cmake \
             -DTHRIFT_VERSION=${THRIFT_VERSION#v}-upfluence \
+            -DCMAKE_EXE_LINKER_FLAGS="${LINKER_FLAGS}" \
             -DBUILD_COMPILER=ON \
             -DBUILD_LIBRARIES=OFF \
             -DBUILD_SHARED_LIBS=OFF \
@@ -126,6 +129,11 @@ jobs:
         run: |
           cmake --build . --config Release
           mv bin/thrift bin/thrift-${{ matrix.os }}
+      - name: Check the binary on Alpine
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          docker run --rm -v "${PWD}:/thrift:ro" alpine:3.24 \
+            /thrift/bin/thrift-${{ matrix.os }} --gen json -o /tmp /thrift/test/ThriftTest.thrift
       - name: Upload Binary
         uses: actions/upload-artifact@v4
         with:
