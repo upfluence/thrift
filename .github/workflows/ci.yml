@@ -93,7 +93,7 @@ jobs:
     if: github.ref == 'refs/heads/master'
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -102,7 +102,7 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libboost-dev
+          sudo apt-get install -y bison cmake flex libboost-dev
       - name: Install dependencies (macos)
         if: startsWith(matrix.os, 'macos')
         run: |
@@ -154,6 +154,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: thrift-ubuntu-24.04
+          path: dist/
+      - uses: actions/download-artifact@v4
+        with:
+          name: thrift-ubuntu-24.04-arm
           path: dist/
       - uses: actions/download-artifact@v4
         with:
