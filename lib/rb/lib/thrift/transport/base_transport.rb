@@ -34,6 +34,15 @@ module Thrift
     end
   end
 
+  # drop_connection closes the connection under a transport. The transports
+  # wrapping it are left alone: some of them write what they hold when they are
+  # closed, which can block, and they can be in use by another thread.
+  def self.drop_connection(trans)
+    trans = trans.wrapped_transport while trans.respond_to?(:wrapped_transport)
+
+    trans.close
+  end
+
   module TransportUtils
     # Deprecated: Use Thrift::Bytes instead
     def self.get_string_byte(string, index)
