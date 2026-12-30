@@ -27,6 +27,8 @@ Gem::Specification.new do |s|
 
   s.require_paths = %w[lib ext]
 
+  s.add_dependency 're2', '~> 2.0'
+
   s.add_development_dependency 'rspec'
   s.add_development_dependency "rack"
   s.add_development_dependency "rack-test"

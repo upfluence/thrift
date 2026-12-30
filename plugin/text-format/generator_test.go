@@ -10,123 +10,44 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/text"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation_definition"
-	"github.com/upfluence/thrift/lib/go/thrift/types/core"
-	"github.com/upfluence/thrift/lib/go/thrift/types/enum_definition"
 	"github.com/upfluence/thrift/lib/go/thrift/types/plugin"
 	"github.com/upfluence/thrift/lib/go/thrift/types/program_definition"
 	"github.com/upfluence/thrift/lib/go/thrift/types/struct_definition"
 	"github.com/upfluence/thrift/lib/go/thrift/types/type_definition"
 	"github.com/upfluence/thrift/lib/go/thrift/types/value"
+
+	pt "github.com/upfluence/thrift/plugin/internal/plugintest"
 )
 
 const textNamespace = "types.annotation.text"
 
-func newProgram(ns string, includes ...*program_definition.ProgramDefinition) *program_definition.ProgramDefinition {
-	return &program_definition.ProgramDefinition{
-		Name:       "program",
-		Path:       ns + ".thrift",
-		Namespaces: map[string]string{"*": ns},
-		Includes:   includes,
-		Structs:    make(map[string]*struct_definition.StructDefinition),
-		Enums:      make(map[string]*enum_definition.EnumDefinition),
-		Typedefs:   make(map[string]*type_definition.TypeDefinition),
-	}
-}
+var (
+	newProgram = pt.Program
+	annotation = pt.Annotations
+	scalar     = pt.Scalar
+	reference  = pt.Reference
+	enum       = pt.Enum
+	enumValue  = pt.EnumValue
+)
 
-func annotation(name string, sas ...*annotation_definition.StructuredAnnotationDefinition) *annotation_definition.AnnotationDefinition {
-	return &annotation_definition.AnnotationDefinition{
-		Name:                  name,
-		StructuredAnnotations: sas,
-		LegacyAnnotations:     map[string]string{},
-	}
-}
-
-func stringValue(s string) *value.Value {
-	return &value.Value{StringValue: &s}
+func newField(name string, typ *type_definition.TypeDefinition) *struct_definition.FieldDefinition {
+	return pt.Field(name, typ)
 }
 
 func textFormatAnnotation(pattern string) *annotation_definition.StructuredAnnotationDefinition {
-	ns := textNamespace
-
-	return &annotation_definition.StructuredAnnotationDefinition{
-		Type: &core.Reference{Namespace_: &ns, Name: "Format"},
-		Value: &value.Value{
-			StructValue: &value.StructValue{
-				Fields: map[string]*value.Value{"pattern": stringValue(pattern)},
-			},
-		},
-	}
+	return pt.Annotation(textNamespace, "Format", map[string]*value.Value{"pattern": pt.StringValue(pattern)})
 }
 
 func textName(v string) *annotation_definition.StructuredAnnotationDefinition {
-	ns := textNamespace
-
-	return &annotation_definition.StructuredAnnotationDefinition{
-		Type: &core.Reference{Namespace_: &ns, Name: "Name"},
-		Value: &value.Value{
-			StructValue: &value.StructValue{
-				Fields: map[string]*value.Value{"value": stringValue(v)},
-			},
-		},
-	}
-}
-
-func scalar(t type_definition.ScalarType) *type_definition.TypeDefinition {
-	return &type_definition.TypeDefinition{ScalarType: &t}
-}
-
-func reference(ns, name string) *type_definition.TypeDefinition {
-	ref := core.Reference{Name: name}
-
-	if ns != "" {
-		ref.Namespace_ = &ns
-	}
-
-	return &type_definition.TypeDefinition{ReferenceType: &ref}
-}
-
-func newField(name string, typ *type_definition.TypeDefinition) *struct_definition.FieldDefinition {
-	return &struct_definition.FieldDefinition{
-		Annotation:   annotation(name),
-		Type:         typ,
-		Requiredness: struct_definition.Requiredness_Required,
-	}
+	return pt.Annotation(textNamespace, "Name", map[string]*value.Value{"value": pt.StringValue(v)})
 }
 
 func formatStruct(pattern string, fields ...*struct_definition.FieldDefinition) *struct_definition.StructDefinition {
-	return &struct_definition.StructDefinition{
-		Annotation: annotation("", textFormatAnnotation(pattern)),
-		Kind:       struct_definition.StructKind_Struct,
-		Fields:     fields,
-	}
-}
-
-func enum(values ...*enum_definition.EnumValueDefinition) *enum_definition.EnumDefinition {
-	return &enum_definition.EnumDefinition{Annotation: annotation(""), Values: values}
-}
-
-func enumValue(name string, id int32, sas ...*annotation_definition.StructuredAnnotationDefinition) *enum_definition.EnumValueDefinition {
-	return &enum_definition.EnumValueDefinition{Annotation: annotation(name, sas...), ID: id}
+	return pt.Struct([]*annotation_definition.StructuredAnnotationDefinition{textFormatAnnotation(pattern)}, fields...)
 }
 
 func generateCode(p *program_definition.ProgramDefinition, opts map[string]string) (*plugin.GenerateCodeResponse, error) {
-	if opts == nil {
-		opts = map[string]string{"package_prefix": "github.com/upfluence/"}
-	}
-
-	// The definitions are named after their key, as the compiler does.
-	for name, sd := range p.Structs {
-		sd.Annotation.Name = name
-	}
-
-	for name, ed := range p.Enums {
-		ed.Annotation.Name = name
-	}
-
-	return textFormat{}.GenerateCode(
-		nil,
-		&plugin.GenerateCodeRequest{Program: p, Language: "go", Options: opts},
-	)
+	return textFormat{}.GenerateCode(nil, pt.Request(p, opts))
 }
 
 func TestGenerateCodeInvalidDefinition(t *testing.T) {

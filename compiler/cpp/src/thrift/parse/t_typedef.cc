@@ -25,9 +25,16 @@ t_type* t_typedef::get_type() {
   return const_cast<t_type*>(const_cast<const t_typedef*>(this)->get_type());
 }
 
+const t_type* t_typedef::find_type() const {
+  if (type_ == NULL) {
+    return get_program()->scope()->get_type(symbolic_);
+  }
+  return type_;
+}
+
 const t_type* t_typedef::get_type() const {
   if (type_ == NULL) {
-    const t_type* type = get_program()->scope()->get_type(symbolic_);
+    const t_type* type = find_type();
     if (type == NULL) {
       printf("Type \"%s\" not defined\n", symbolic_.c_str());
       exit(1);

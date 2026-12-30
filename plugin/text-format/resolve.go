@@ -3,30 +3,25 @@ package main
 import (
 	"github.com/upfluence/errors"
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/text"
-	"github.com/upfluence/thrift/lib/go/thrift/types/core"
 	"github.com/upfluence/thrift/lib/go/thrift/types/gocodegen"
 	"github.com/upfluence/thrift/lib/go/thrift/types/program_definition"
 	"github.com/upfluence/thrift/lib/go/thrift/types/struct_definition"
 	"github.com/upfluence/thrift/lib/go/thrift/types/type_definition"
+
+	"github.com/upfluence/thrift/plugin/internal/gocode"
 )
 
 // cppRefAnnotation makes the go generator declare any field as a pointer.
 const cppRefAnnotation = "cpp.ref"
 
-// typeName is a type declared by a program.
-type typeName struct {
-	program *program_definition.ProgramDefinition
-	name    string
-}
-
 type enumType struct {
-	typeName
+	gocode.TypeName
 
 	codec *text.EnumCodec
 }
 
 type structType struct {
-	typeName
+	gocode.TypeName
 
 	// codec is nil when the struct has no Format annotation.
 	codec *text.StructCodec
@@ -46,7 +41,7 @@ type fieldType struct {
 
 	// goType is the go type of the field, nil for the predeclared integer
 	// and string types, the typedef otherwise.
-	goType *typeName
+	goType *gocode.TypeName
 
 	enum   *enumType
 	strct  *structType
@@ -67,77 +62,19 @@ func (ft fieldType) runtime() text.FieldType {
 	return res
 }
 
-type definitionKind int
-
-const (
-	unknownDefinition definitionKind = iota
-	structDefinition
-	enumDefinition
-	typedefDefinition
-)
-
-// lookup returns the program declaring the type referenced from p.
-func lookup(p *program_definition.ProgramDefinition, ref *core.Reference) (*program_definition.ProgramDefinition, definitionKind) {
-	if p == nil {
-		return nil, unknownDefinition
-	}
-
-	if ns := ref.GetNamespace_(); ns == "" || hasNamespace(p, ns) {
-		if _, ok := p.Structs[ref.Name]; ok {
-			return p, structDefinition
-		}
-
-		if _, ok := p.Enums[ref.Name]; ok {
-			return p, enumDefinition
-		}
-
-		if _, ok := p.Typedefs[ref.Name]; ok {
-			return p, typedefDefinition
-		}
-	}
-
-	for _, inc := range p.Includes {
-		if q, kind := lookup(inc, ref); kind != unknownDefinition {
-			return q, kind
-		}
-	}
-
-	return nil, unknownDefinition
-}
-
-func hasNamespace(p *program_definition.ProgramDefinition, ns string) bool {
-	for _, candidate := range p.Namespaces {
-		if candidate == ns {
-			return true
-		}
-	}
-
-	return false
-}
-
-func namespace(p *program_definition.ProgramDefinition) string {
-	for _, key := range []string{"*", "go"} {
-		if ns := p.Namespaces[key]; ns != "" {
-			return ns
-		}
-	}
-
-	return p.Name
-}
-
-func (g *generator) key(tn typeName) string {
-	return g.importPath(tn.program) + "." + tn.name
+func (g *generator) key(tn gocode.TypeName) string {
+	return g.file.ImportPath(tn.Program) + "." + tn.Name
 }
 
 // enumType returns the compiled enum tn.
-func (g *generator) enumType(tn typeName) (*enumType, error) {
+func (g *generator) enumType(tn gocode.TypeName) (*enumType, error) {
 	key := g.key(tn)
 
 	if et, ok := g.enums[key]; ok {
 		return et, nil
 	}
 
-	def, err := tn.program.Enums[tn.name].Runtime(namespace(tn.program))
+	def, err := tn.Program.Enums[tn.Name].Runtime(gocode.Namespace(tn.Program))
 
 	if err != nil {
 		return nil, err
@@ -149,7 +86,7 @@ func (g *generator) enumType(tn typeName) (*enumType, error) {
 		return nil, err
 	}
 
-	et := &enumType{typeName: tn, codec: codec}
+	et := &enumType{TypeName: tn, codec: codec}
 	g.enums[key] = et
 
 	return et, nil
@@ -157,15 +94,15 @@ func (g *generator) enumType(tn typeName) (*enumType, error) {
 
 // structType returns the compiled struct tn. Only the structs annotated with
 // Format are compiled, the codec of the others is nil.
-func (g *generator) structType(tn typeName) (*structType, error) {
+func (g *generator) structType(tn gocode.TypeName) (*structType, error) {
 	key := g.key(tn)
 
 	if st, ok := g.structs[key]; ok {
 		return st, nil
 	}
 
-	sd := tn.program.Structs[tn.name]
-	def, err := sd.Runtime(namespace(tn.program))
+	sd := tn.Program.Structs[tn.Name]
+	def, err := sd.Runtime(gocode.Namespace(tn.Program))
 
 	if err != nil {
 		return nil, err
@@ -177,7 +114,7 @@ func (g *generator) structType(tn typeName) (*structType, error) {
 		return nil, err
 	}
 
-	st := &structType{typeName: tn, fields: make(map[string]*field)}
+	st := &structType{TypeName: tn, fields: make(map[string]*field)}
 
 	if referenced == nil {
 		g.structs[key] = st
@@ -202,7 +139,7 @@ func (g *generator) structType(tn typeName) (*structType, error) {
 			continue
 		}
 
-		ft, ok, err := g.fieldType(tn.program, fd.Type)
+		ft, ok, err := g.fieldType(tn.Program, fd.Type)
 
 		if err != nil {
 			return nil, errors.Wrapf(err, "struct %s: field %q", def.CanonicalName(), name)
@@ -244,63 +181,41 @@ func findField(sd *struct_definition.StructDefinition, name string) *struct_defi
 // fieldType returns the type of a field of type td declared in p, false if
 // the type can not be referenced by a pattern.
 func (g *generator) fieldType(p *program_definition.ProgramDefinition, td *type_definition.TypeDefinition) (fieldType, bool, error) {
-	switch {
-	case td == nil:
-		return fieldType{}, false, nil
-	case td.ScalarType != nil:
-		switch *td.ScalarType {
-		case type_definition.ScalarType_I8:
-			return fieldType{kind: text.IntegerField, bits: 8}, true, nil
-		case type_definition.ScalarType_I16:
-			return fieldType{kind: text.IntegerField, bits: 16}, true, nil
-		case type_definition.ScalarType_I32:
-			return fieldType{kind: text.IntegerField, bits: 32}, true, nil
-		case type_definition.ScalarType_I64:
-			return fieldType{kind: text.IntegerField, bits: 64}, true, nil
-		case type_definition.ScalarType_String:
-			return fieldType{kind: text.StringField}, true, nil
-		}
-	case td.ReferenceType != nil:
-		return g.referenceType(p, td.ReferenceType)
+	t, err := gocode.Resolve(p, td)
+
+	if err != nil || t == nil {
+		return fieldType{}, false, err
 	}
 
-	return fieldType{}, false, nil
-}
+	ft := fieldType{goType: t.Typedef}
 
-func (g *generator) referenceType(p *program_definition.ProgramDefinition, ref *core.Reference) (fieldType, bool, error) {
-	q, kind := lookup(p, ref)
-	tn := typeName{program: q, name: ref.Name}
-
-	switch kind {
-	case enumDefinition:
-		et, err := g.enumType(tn)
-
-		if err != nil {
+	switch t.Kind {
+	case gocode.I8Kind, gocode.I16Kind, gocode.I32Kind, gocode.I64Kind:
+		ft.kind = text.IntegerField
+		ft.bits = t.Kind.Bits()
+	case gocode.StringKind:
+		ft.kind = text.StringField
+	case gocode.EnumKind:
+		if ft.enum, err = g.enumType(*t.Name); err != nil {
 			return fieldType{}, false, err
 		}
 
-		return fieldType{kind: text.EnumField, enum: et}, true, nil
-	case structDefinition:
-		st, err := g.structType(tn)
-
-		if err != nil {
-			return fieldType{}, false, err
-		}
-
-		return fieldType{kind: text.StructField, strct: st}, true, nil
-	case typedefDefinition:
-		ft, ok, err := g.fieldType(q, q.Typedefs[ref.Name])
-
+		ft.kind = text.EnumField
+	case gocode.StructKind:
 		// The go generator declares the typedefs of structs as pointers,
 		// which are not supported.
-		if err != nil || !ok || ft.kind == text.StructField {
+		if t.Typedef != nil {
+			return fieldType{}, false, nil
+		}
+
+		if ft.strct, err = g.structType(*t.Name); err != nil {
 			return fieldType{}, false, err
 		}
 
-		ft.goType = &tn
-
-		return ft, true, nil
+		ft.kind = text.StructField
+	default:
+		return fieldType{}, false, nil
 	}
 
-	return fieldType{}, false, nil
+	return ft, true, nil
 }

@@ -5,6 +5,8 @@ import (
 
 	"github.com/upfluence/thrift/lib/go/thrift/types/annotation/text"
 	"github.com/upfluence/thrift/lib/go/thrift/types/gocodegen"
+
+	"github.com/upfluence/thrift/plugin/internal/gocode"
 )
 
 // structData is the struct annotated with Format of the template.
@@ -61,8 +63,8 @@ var leafKinds = map[text.FieldKind]string{
 func (g *generator) structData(st *structType) structData {
 	var (
 		res = structData{
-			Name:    st.name,
-			GoName:  gocodegen.Publicize(st.name),
+			Name:    st.Name,
+			GoName:  gocodegen.Publicize(st.Name),
 			Pattern: st.codec.Pattern(),
 		}
 		segs = st.codec.Segments()
@@ -108,7 +110,7 @@ func (g *generator) structData(st *structType) structData {
 					pointerData{
 						Path:   strings.Join(seg.Path[:j+1], "."),
 						Expr:   l.Expr,
-						GoType: g.qualify(f.typ.strct.typeName),
+						GoType: g.file.Qualify(f.typ.strct.TypeName),
 					},
 				)
 			}
@@ -148,7 +150,7 @@ func (g *generator) fillLeaf(l *leafData, typ fieldType) {
 
 		// The typedefs of enums do not inherit their methods.
 		if typ.goType != nil {
-			enum := g.qualify(typ.enum.typeName)
+			enum := g.file.Qualify(typ.enum.TypeName)
 
 			l.AppendEnum = enum + "(" + l.AppendEnum + ")"
 			l.ParseEnum = "(*" + enum + ")(&" + l.ParseEnum + ")"
@@ -171,7 +173,7 @@ func (g *generator) fillLeaf(l *leafData, typ fieldType) {
 func declarations(vars map[string]bool) []string {
 	var res []string
 
-	for _, decl := range sortedKeys(vars) {
+	for _, decl := range gocode.SortedKeys(vars) {
 		if vars[decl] {
 			res = append(res, decl)
 		}

@@ -1,4 +1,4 @@
-module github.com/upfluence/thrift/plugin/text-format
+module github.com/upfluence/thrift/plugin
 
 go 1.25
 
@@ -14,4 +14,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/upfluence/thrift => ../../
+replace github.com/upfluence/thrift => ../

@@ -177,6 +177,9 @@ EXTRA_DIST = \
 	ThriftTest.thrift \
 	TypedefTest.thrift \
 	UnsafeTypes.thrift \
+	ValidateInvalidTest.thrift \
+	ValidateTest.thrift \
+	ValidateTestCases.json \
 	known_failures_Linux.json \
 	test.py \
 	tests.json \
