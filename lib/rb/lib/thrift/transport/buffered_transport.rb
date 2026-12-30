@@ -29,6 +29,10 @@ module Thrift
       @index = 0
     end
 
+    def wrapped_transport
+      @transport
+    end
+
     def open?
       return @transport.open?
     end
@@ -98,8 +102,11 @@ module Thrift
 
     def flush
       unless @wbuf.empty?
-        @transport.write(@wbuf)
+        # What could not be written is not written again: the connection is
+        # broken in the middle of a message.
+        buf = @wbuf
         @wbuf = Bytes.empty_byte_buffer
+        @transport.write(buf)
       end
       
       @transport.flush

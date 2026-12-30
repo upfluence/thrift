@@ -29,6 +29,10 @@ module Thrift
       @index      = 0
     end
 
+    def wrapped_transport
+      @transport
+    end
+
     def open?
       @transport.open?
     end

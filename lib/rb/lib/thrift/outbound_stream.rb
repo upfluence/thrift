@@ -1,52 +1,79 @@
 module Thrift
   class TOutboundStream < TBaseStream
-    def initialize(iprot, oprot, name, seqid, klass, message_type, unlock = nil)
+    def initialize(
+      iprot, oprot, name, seqid, klass, message_type, unlock = nil, **timeouts
+    )
       @message_type = message_type
       @klass = klass
       @unlock = unlock
-      super(iprot, oprot, name, seqid)
+      @closing = false
+      super(iprot, oprot, name, seqid, **timeouts)
     end
 
     def ready
       Thread.new { read_goaway }
+
       super
     end
 
     def close
       wait_ready
 
-      write_shell @message_type + 1
+      conclude do
+        @mutex.synchronize do
+          unless @closed || @closing
+            @closing = true
+            start_handshake { @closed }
+            write_shell_unlocked @message_type + 1
+          end
 
-      @mutex.synchronize do
-        loop do
-          @cond.wait(@mutex)
-
-          return nil if @closed
+          @cond.wait(@mutex) until @closed
         end
       end
+
+      nil
     end
 
     def send(arg)
       raise EOFError if @closed
 
       unless @oprot.trans.open?
-        mark_as_closed
+        abort_stream
         raise EOFError
       end
 
       wait_ready
-      write @message_type, @klass.new(arg: arg)
+
+      @mutex.synchronize do
+        raise EOFError if @closed || @closing
+
+        write_unlocked @message_type, @klass.new(arg: arg)
+      end
     end
 
     private
 
+    # read_goaway reads what closes the stream: the go away of the other side,
+    # which is acknowledged, and the acknowledgement of the one of this side.
+    # Both are read when they cross, so that none is left on the connection.
     def read_goaway
-      mtype = read_shell
+      conclude do
+        until @closed
+          mtype = read_shell
 
-      write_shell @message_type + 2 if mtype == (@message_type + 1)
-    ensure
-      mark_as_closed
-      @unlock&.call
+          @mutex.synchronize do
+            case mtype
+            when @message_type + 1
+              write_shell_unlocked @message_type + 2
+              @closed = true unless @closing
+            when @message_type + 2
+              @closed = true
+            else
+              raise_invalid_message_type
+            end
+          end
+        end
+      end
     end
   end
 end

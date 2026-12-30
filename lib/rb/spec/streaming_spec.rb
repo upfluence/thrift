@@ -184,13 +184,12 @@ describe 'Streaming' do
       stream_double = instance_double(
         Thrift::TOutboundStream,
         ready: nil,
-        close: nil
+        close: nil,
+        wait_closed: nil,
+        aborted?: false
       )
 
       allow(Thrift::TOutboundStream).to receive(:new).and_return(stream_double)
-
-      # Simulate immediate closure so the processor doesn't block in #wait.
-      allow(subject).to receive(:wait)
 
       result = subject.process(1, iprot, oprot)
 
@@ -237,11 +236,12 @@ describe 'Streaming' do
       sink_double = instance_double(
         Thrift::TInboundStream,
         ready: nil,
-        close: nil
+        close: nil,
+        wait_closed: nil,
+        aborted?: false
       )
 
       allow(Thrift::TInboundStream).to receive(:new).and_return(sink_double)
-      allow(subject).to receive(:wait)
 
       result = subject.process(1, iprot, oprot)
 
@@ -289,13 +289,14 @@ describe 'Streaming' do
       bidi_double = instance_double(
         Thrift::TBidiStream,
         ready: nil,
-        close: nil
+        close: nil,
+        wait_closed: nil,
+        aborted?: false
       )
 
       allow(Thrift::TBidiStream).to receive(:new).and_return(bidi_double)
       allow(Thrift::TBidiInboundStream).to receive(:new).with(bidi_double).and_call_original
       allow(Thrift::TBidiOutboundStream).to receive(:new).with(bidi_double).and_call_original
-      allow(subject).to receive(:wait)
 
       result = subject.process(1, iprot, oprot)
 

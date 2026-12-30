@@ -82,8 +82,18 @@ module Thrift
       end
     end
 
-    def initialize(handler, middlewares = [], logger=nil)
+    # stream_handshake_timeout and stream_idle_timeout are handed to the
+    # streams, see DEFAULT_STREAM_HANDSHAKE_TIMEOUT and
+    # DEFAULT_STREAM_IDLE_TIMEOUT. A value of zero or less disables them.
+    def initialize(
+      handler, middlewares = [], logger=nil,
+      stream_handshake_timeout: nil, stream_idle_timeout: nil
+    )
       @handler = handler
+      @stream_timeouts = {
+        handshake_timeout: stream_handshake_timeout,
+        idle_timeout: stream_idle_timeout
+      }
       if logger.nil?
         @logger = Logger.new(STDERR)
         @logger.level = Logger::WARN
@@ -166,16 +176,18 @@ module Thrift
 
     def build_processor(name, info)
       if info[:result_klass].nil? && info[:oneway]
-        UnaryProcessor
+        return UnaryProcessor.new(name, info, @middleware, @handler)
       elsif info[:stream_klass].nil? && info[:sink_klass].nil?
-        BinaryProcessor
-      elsif info[:sink_klass].nil?
+        return BinaryProcessor.new(name, info, @middleware, @handler)
+      end
+
+      if info[:sink_klass].nil?
         OutboundStreamProcessor
       elsif info[:stream_klass].nil?
         InboundStreamProcessor
       else
         BidiStreamProcessor
-      end.new(name, info, @middleware, @handler)
+      end.new(name, info, @middleware, @handler, **@stream_timeouts)
     end
 
     class BaseProcessor
@@ -274,102 +286,88 @@ module Thrift
     end
 
     class BaseStreamProcessor < BinaryProcessor
-      def initialize(name, info, middleware, handler)
-        @mutex = Mutex.new
-        @cond = ConditionVariable.new
-        @closed = false
+      def initialize(name, info, middleware, handler, **timeouts)
+        @timeouts = timeouts
 
         super name, info, middleware, handler
       end
 
       protected
 
-      def close
-        @mutex.synchronize do
-          @closed = true
-          @cond.broadcast
-        end
-      end
+      # serve answers the call that opened the stream, and blocks until it is
+      # over. The connection of a stream that was aborted is closed, the server
+      # has to give up on it.
+      def serve(stream, res, oprot, seqid)
+        write_result(res, oprot, seqid)
 
-      def wait
-        @mutex.synchronize do
-          @cond.wait(@mutex) unless @closed
-        end
+        stream.ready
+        stream.wait_closed
+
+        return true unless stream.aborted?
+
+        raise TransportException.new(
+          TransportException::NOT_OPEN, "#{@name}: stream aborted"
+        )
       end
     end
 
     class OutboundStreamProcessor < BaseStreamProcessor
-      def initialize(name, info, middleware, handler)
+      def initialize(name, info, middleware, handler, **timeouts)
         @stream_klass = info[:stream_klass]
 
-        super name, info, middleware, handler
+        super name, info, middleware, handler, **timeouts
       end
 
       def process(seqid, iprot, oprot)
-        @closed = false
         stream = TOutboundStream.new(
           iprot, oprot, @name, seqid, @stream_klass,
           MessageTypes::SERVER_STREAM_MESSAGE,
-          method(:close)
+          **@timeouts
         )
         res = @middleware.handle_outbound_stream(
           @name, read_args(iprot), stream
         ) { |args, stream| execute(args, stream) }
 
-        write_result(res, oprot, seqid)
-        stream.ready
-
-        wait
-
-        true
+        serve(stream, res, oprot, seqid)
       end
     end
 
     class InboundStreamProcessor < BaseStreamProcessor
-      def initialize(name, info, middleware, handler)
+      def initialize(name, info, middleware, handler, **timeouts)
         @sink_klass = info[:sink_klass]
 
-        super name, info, middleware, handler
+        super name, info, middleware, handler, **timeouts
       end
 
       def process(seqid, iprot, oprot)
-        @closed = false
         stream = TInboundStream.new(
           iprot, oprot, @name, seqid, @sink_klass,
           MessageTypes::CLIENT_STREAM_MESSAGE,
-          method(:close)
+          **@timeouts
         )
 
         res = @middleware.handle_inbound_stream(
           @name, read_args(iprot), stream
         ) { |args, sink| execute(args, sink) }
 
-
-        write_result(res, oprot, seqid)
-        stream.ready
-
-        wait
-
-        true
+        serve(stream, res, oprot, seqid)
       end
     end
 
     class BidiStreamProcessor < BaseStreamProcessor
-      def initialize(name, info, middleware, handler)
+      def initialize(name, info, middleware, handler, **timeouts)
         @sink_klass = info[:sink_klass]
         @stream_klass = info[:stream_klass]
 
-        super name, info, middleware, handler
+        super name, info, middleware, handler, **timeouts
       end
 
       def process(seqid, iprot, oprot)
-        @closed = false
-
         bidi_stream = TBidiStream.new(
           iprot, oprot, @name, seqid, @sink_klass, @stream_klass,
           MessageTypes::CLIENT_STREAM_MESSAGE,
           MessageTypes::SERVER_STREAM_MESSAGE,
-          method(:close)
+          **@timeouts
         )
 
         res = @middleware.handle_bidi_stream(
@@ -380,12 +378,7 @@ module Thrift
           execute(args, stream, sink)
         end
 
-        write_result(res, oprot, seqid)
-        bidi_stream.ready
-
-        wait
-
-        true
+        serve(bidi_stream, res, oprot, seqid)
       end
     end
 
