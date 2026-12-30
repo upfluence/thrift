@@ -5,59 +5,80 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
+
+	"github.com/upfluence/errors"
 )
+
+// bidiHalf is one of the two directions of a bidi stream: each one is closed
+// by its own go away.
+type bidiHalf struct {
+	messageType   TMessageType
+	goAwayType    TMessageType
+	goAwayACKType TMessageType
+
+	closeOnce sync.Once
+	closec    chan struct{}
+
+	// closing is set by whoever closes the half first: this side, with its go
+	// away, or the receiver acknowledging the one of the other side.
+	closing atomic.Bool
+
+	// written is closed once what this side has to write to close the half was
+	// written, or could not be. The stream is not closed before it, the other
+	// side would otherwise wait for a message that never comes.
+	written chan struct{}
+
+	// over is set once nothing of the half is left to be read. It belongs to
+	// the goroutine holding receivingc.
+	over bool
+}
+
+func newBidiHalf(messageType, goAwayType TMessageType) bidiHalf {
+	return bidiHalf{
+		messageType:   messageType,
+		goAwayType:    goAwayType,
+		goAwayACKType: goAwayType + 1,
+		closec:        make(chan struct{}),
+		written:       make(chan struct{}),
+	}
+}
+
+func (h *bidiHalf) closed() bool {
+	select {
+	case <-h.closec:
+		return true
+	default:
+		return false
+	}
+}
 
 type tBidiStream struct {
 	tBaseStream
 
-	outboundCloseOnce sync.Once
-	outboundClosec    chan struct{}
+	inbound  bidiHalf
+	outbound bidiHalf
 
-	inboundCloseOnce sync.Once
-	inboundClosec    chan struct{}
-
-	inboundMessageType   TMessageType
-	inboundGoAwayType    TMessageType
-	inboundGoAwayACKType TMessageType
-
-	outboundMessageType   TMessageType
-	outboundGoAwayType    TMessageType
-	outboundGoAwayACKType TMessageType
-
-	closingInbound  bool
-	closingOutbound bool
-	receivingc      chan struct{}
+	receivingc chan struct{}
 
 	writeMu sync.Mutex
 }
 
 func newTClientBidiStream(name string, seqID int32, in, out TProtocol, cl *TSyncClient) *tBidiStream {
 	return &tBidiStream{
-		tBaseStream:           newTClientBaseStream(name, seqID, in, out, 0, cl),
-		outboundClosec:        make(chan struct{}),
-		inboundClosec:         make(chan struct{}),
-		inboundMessageType:    SERVER_STREAM_MESSAGE,
-		inboundGoAwayType:     SERVER_STREAM_GOAWAY,
-		inboundGoAwayACKType:  SERVER_STREAM_GOAWAY_ACK,
-		outboundMessageType:   CLIENT_STREAM_MESSAGE,
-		outboundGoAwayType:    CLIENT_STREAM_GOAWAY,
-		outboundGoAwayACKType: CLIENT_STREAM_GOAWAY_ACK,
-		receivingc:            make(chan struct{}, 1),
+		tBaseStream: newTClientBaseStream(name, seqID, in, out, 0, cl),
+		inbound:     newBidiHalf(SERVER_STREAM_MESSAGE, SERVER_STREAM_GOAWAY),
+		outbound:    newBidiHalf(CLIENT_STREAM_MESSAGE, CLIENT_STREAM_GOAWAY),
+		receivingc:  make(chan struct{}, 1),
 	}
 }
 
-func newTServerBidiStream(name string, seqID int32, in, out TProtocol) *tBidiStream {
+func newTServerBidiStream(ctx Context, name string, seqID int32, in, out TProtocol) *tBidiStream {
 	return &tBidiStream{
-		tBaseStream:           newTServerBaseStream(name, seqID, in, out, 0),
-		outboundClosec:        make(chan struct{}),
-		inboundClosec:         make(chan struct{}),
-		inboundMessageType:    CLIENT_STREAM_MESSAGE,
-		inboundGoAwayType:     CLIENT_STREAM_GOAWAY,
-		inboundGoAwayACKType:  CLIENT_STREAM_GOAWAY_ACK,
-		outboundMessageType:   SERVER_STREAM_MESSAGE,
-		outboundGoAwayType:    SERVER_STREAM_GOAWAY,
-		outboundGoAwayACKType: SERVER_STREAM_GOAWAY_ACK,
-		receivingc:            make(chan struct{}, 1),
+		tBaseStream: newTServerBaseStream(ctx, name, seqID, in, out, 0),
+		inbound:     newBidiHalf(CLIENT_STREAM_MESSAGE, CLIENT_STREAM_GOAWAY),
+		outbound:    newBidiHalf(SERVER_STREAM_MESSAGE, SERVER_STREAM_GOAWAY),
+		receivingc:  make(chan struct{}, 1),
 	}
 }
 
@@ -73,36 +94,76 @@ func (bs *tBidiStream) writeShell(mt TMessageType) error {
 	return bs.tBaseStream.writeShell(mt)
 }
 
-func (bs *tBidiStream) closeInbound() error {
-	bs.inboundCloseOnce.Do(func() {
-		close(bs.inboundClosec)
+// closeHalf closes a half of the stream, and the stream once both are.
+func (bs *tBidiStream) closeHalf(h *bidiHalf) {
+	h.closeOnce.Do(func() {
+		close(h.closec)
 
-		select {
-		case <-bs.outboundClosec:
-		default:
-			go bs.receive(bs.outboundClosec)
+		// No one calls Receive anymore, what closes the other half still has
+		// to be read.
+		if h == &bs.inbound && !bs.outbound.closed() {
+			go bs.receive(bs.outbound.closec) //nolint:errcheck
 		}
 	})
 
-	select {
-	case <-bs.outboundClosec:
+	if bs.inbound.closed() && bs.outbound.closed() {
 		bs.close()
-	default:
 	}
-
-	return io.EOF
 }
 
-func (bs *tBidiStream) closeOutbound() error {
-	bs.outboundCloseOnce.Do(func() {
-		close(bs.outboundClosec)
-	})
+// endHalf is called once the last message of a half was read. The half is
+// closed after this side wrote its own, which can be going on: the receiver
+// does not wait for it, as the other side may have to be read for the write to
+// go through.
+func (bs *tBidiStream) endHalf(h *bidiHalf) {
+	h.over = true
 
 	select {
-	case <-bs.inboundClosec:
-		bs.close()
+	case <-h.written:
+		bs.closeHalf(h)
 	default:
+		go func() {
+			select {
+			case <-h.written:
+				bs.closeHalf(h)
+			case <-bs.closec:
+			}
+		}()
 	}
+
+	// What comes next on the connection does not belong to the stream: the
+	// receiver keeps its slot until the stream is closed, so that no one reads
+	// it.
+	if bs.inbound.over && bs.outbound.over {
+		<-bs.closec
+	}
+}
+
+// readGoAway handles the go away of the other side. It is acknowledged, unless
+// it crossed the one of this side: each one then stands for the
+// acknowledgement of the other.
+func (bs *tBidiStream) readGoAway(h *bidiHalf) {
+	if h.over {
+		return
+	}
+
+	if !h.closing.Swap(true) {
+		go bs.writeLast(h, h.goAwayACKType) //nolint:errcheck
+	}
+
+	bs.endHalf(h)
+}
+
+func (bs *tBidiStream) readGoAwayACK(h *bidiHalf) error {
+	if h.over {
+		return nil
+	}
+
+	if !h.closing.Load() {
+		return fmt.Errorf("unexpected go away ack: %v", h.goAwayACKType)
+	}
+
+	bs.endHalf(h)
 
 	return nil
 }
@@ -112,47 +173,49 @@ func (bs *tBidiStream) processMessage(typeID TMessageType, err error) error {
 		return err
 	}
 
-	defer bs.in.ReadMessageEnd()
+	if typeID == bs.inbound.messageType {
+		defer bs.in.ReadMessageEnd()
+
+		return SkipDefaultDepth(bs.in, STRUCT)
+	}
+
+	// The connection may be handed over as soon as the go away is processed,
+	// the message has to be over by then.
+	if err := bs.in.ReadMessageEnd(); err != nil {
+		return err
+	}
 
 	switch typeID {
-	case bs.inboundGoAwayType:
-		closing := bs.closingInbound
-		bs.closingInbound = true
-		if !closing {
-			if err := bs.writeShell(bs.inboundGoAwayACKType); err != nil {
-				bs.close()
-				return err
-			}
+	case bs.inbound.goAwayType:
+		bs.readGoAway(&bs.inbound)
+
+		return io.EOF
+	case bs.inbound.goAwayACKType:
+		if err := bs.readGoAwayACK(&bs.inbound); err != nil {
+			return err
 		}
 
-		return bs.closeInbound()
-	case bs.inboundGoAwayACKType:
-		return bs.closeInbound()
-	case bs.outboundGoAwayType:
-		closing := bs.closingOutbound
-		bs.closingOutbound = true
-		if !closing {
-			if err := bs.writeShell(bs.outboundGoAwayACKType); err != nil {
-				bs.close()
-				return err
-			}
-		}
+		return io.EOF
+	case bs.outbound.goAwayType:
+		bs.readGoAway(&bs.outbound)
 
-		return bs.closeOutbound()
-	case bs.outboundGoAwayACKType:
-		return bs.closeOutbound()
-	case bs.inboundMessageType:
-		return SkipDefaultDepth(bs.in, STRUCT)
+		return nil
+	case bs.outbound.goAwayACKType:
+		return bs.readGoAwayACK(&bs.outbound)
 	default:
-		return fmt.Errorf("unexpected messaege type: %v", typeID)
+		return fmt.Errorf("unexpected message type: %v", typeID)
 	}
 }
 
 func (bs *tBidiStream) receiveOnce() error {
-	typeID, err := bs.readMessageBegin(context.Background())
+	ctx, done := bs.withAbort(context.Background())
 
-	if err := bs.processMessage(typeID, err); err != nil && err != io.EOF {
-		bs.close()
+	defer done()
+
+	typeID, err := bs.readMessageBegin(ctx)
+
+	if err := bs.processMessage(typeID, err); err != nil && !errors.Is(err, io.EOF) {
+		bs.abort()
 		return err
 	}
 
@@ -171,10 +234,6 @@ func (bs *tBidiStream) receive(ch chan struct{}) error {
 	defer func() { <-bs.receivingc }()
 
 	for {
-		if err := bs.receiveOnce(); err != nil {
-			return err
-		}
-
 		select {
 		case <-ch:
 			return nil
@@ -182,7 +241,59 @@ func (bs *tBidiStream) receive(ch chan struct{}) error {
 			return nil
 		default:
 		}
+
+		if err := bs.receiveOnce(); err != nil {
+			return err
+		}
 	}
+}
+
+// goAway closes a half of the stream, and waits for the other side to do so.
+func (bs *tBidiStream) goAway(h *bidiHalf) error {
+	select {
+	case <-h.closec:
+	case <-bs.closec:
+	case <-bs.readyc:
+		bs.startHandshake(h.closec)
+
+		if err := bs.writeGoAway(h); err != nil {
+			return err
+		}
+
+		select {
+		case <-h.closec:
+		case <-bs.closec:
+		}
+	}
+
+	if h.closed() {
+		return nil
+	}
+
+	return bs.closeErr()
+}
+
+func (bs *tBidiStream) writeGoAway(h *bidiHalf) error {
+	if h.closing.Swap(true) {
+		return nil
+	}
+
+	go bs.receive(h.closec) //nolint:errcheck
+
+	return bs.writeLast(h, h.goAwayType)
+}
+
+// writeLast writes what closes the half from this side.
+func (bs *tBidiStream) writeLast(h *bidiHalf, mt TMessageType) error {
+	defer close(h.written)
+
+	if err := bs.writeShell(mt); err != nil && !errors.Is(err, io.EOF) {
+		bs.abort()
+
+		return err
+	}
+
+	return nil
 }
 
 type tOutboundBidiStream struct {
@@ -190,40 +301,14 @@ type tOutboundBidiStream struct {
 }
 
 func (s *tOutboundBidiStream) Close() error {
-	select {
-	case <-s.outboundClosec:
-		return nil
-	case <-s.closec:
-		return nil
-	case <-s.readyc:
-	}
-
-	if s.closingOutbound {
-		return nil
-	}
-
-	go s.receive(s.outboundClosec)
-
-	s.closingOutbound = true
-
-	if err := s.writeShell(s.outboundGoAwayType); err != nil {
-		s.close()
-		return err
-	}
-
-	select {
-	case <-s.outboundClosec:
-	case <-s.closec:
-	}
-
-	return nil
+	return s.goAway(&s.outbound)
 }
 
 func (s *tOutboundBidiStream) Send(ctx Context, req TRequest) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-s.outboundClosec:
+	case <-s.outbound.closec:
 		return io.EOF
 	case <-s.closec:
 		return io.EOF
@@ -233,12 +318,12 @@ func (s *tOutboundBidiStream) Send(ctx Context, req TRequest) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	if s.closingOutbound {
+	if s.outbound.closing.Load() {
 		return io.EOF
 	}
 
-	if err := s.write(ctx, s.outboundMessageType, req); err != nil {
-		s.close()
+	if err := s.write(ctx, s.outbound.messageType, req); err != nil {
+		s.abort()
 		return parseStreamingError(err)
 	}
 
@@ -250,33 +335,7 @@ type tInboundBidiStream struct {
 }
 
 func (s *tInboundBidiStream) Close() error {
-	select {
-	case <-s.inboundClosec:
-		return nil
-	case <-s.closec:
-		return nil
-	case <-s.readyc:
-	}
-
-	if s.closingInbound {
-		return nil
-	}
-
-	go s.receive(s.inboundClosec)
-
-	s.closingInbound = true
-
-	if err := s.writeShell(s.inboundGoAwayType); err != nil && err != io.EOF {
-		s.close()
-		return err
-	}
-
-	select {
-	case <-s.inboundClosec:
-	case <-s.closec:
-	}
-
-	return nil
+	return s.goAway(&s.inbound)
 }
 
 func (s *tInboundBidiStream) Receive(ctx Context, req TRequest) error {
@@ -285,7 +344,7 @@ func (s *tInboundBidiStream) Receive(ctx Context, req TRequest) error {
 		return ctx.Err()
 	case <-s.closec:
 		return io.EOF
-	case <-s.inboundClosec:
+	case <-s.inbound.closec:
 		return io.EOF
 	case <-s.readyc:
 	}
@@ -295,25 +354,34 @@ func (s *tInboundBidiStream) Receive(ctx Context, req TRequest) error {
 		return ctx.Err()
 	case <-s.closec:
 		return io.EOF
-	case <-s.inboundClosec:
+	case <-s.inbound.closec:
 		return io.EOF
 	case s.receivingc <- struct{}{}:
 	}
 
 	defer func() { <-s.receivingc }()
 
+	if s.inbound.over {
+		return io.EOF
+	}
+
+	ctx, done := s.withAbort(ctx)
+
+	defer done()
+
 	for {
 		typeID, err := s.readMessageBegin(ctx)
 
-		if typeID == s.inboundMessageType {
+		if err == nil && typeID == s.inbound.messageType {
 			defer s.in.ReadMessageEnd()
 			return req.Read(s.in)
 		}
 
 		if err := s.processMessage(typeID, err); err != nil {
-			if err != io.EOF {
-				s.close()
+			if !errors.Is(err, io.EOF) {
+				s.abort()
 			}
+
 			return err
 		}
 	}
