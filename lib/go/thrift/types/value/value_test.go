@@ -32,6 +32,14 @@ func TestEncodeValue(t *testing.T) {
 			wantValue: "{\"list_value\":{\"values\":[{\"binary_value\":\"Zm9v\"}]}}",
 		},
 		{
+			in:        []interface{}{json.Number("9007199254740993"), json.Number("1.5")},
+			wantValue: "{\"list_value\":{\"values\":[{\"integer_value\":9007199254740993},{\"double_value\":1.5}]}}",
+		},
+		{
+			in:      json.Number("foo"),
+			wantErr: true,
+		},
+		{
 			in:        &exampleStruct{Bar: 5},
 			wantValue: "{\"struct_value\":{\"fields\":{\"Bar\":{\"integer_value\":5},\"Baz\":{\"integer_value\":0},\"Buz\":{\"double_value\":0},\"Foo\":{\"integer_value\":0}}}}",
 		},

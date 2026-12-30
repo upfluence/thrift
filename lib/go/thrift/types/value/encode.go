@@ -1,6 +1,7 @@
 package value
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"unicode/utf8"
@@ -28,6 +29,8 @@ func EncodeValue(v interface{}) (*Value, error) {
 		return EncodeDoubleValue(float64(v)), nil
 	case float64:
 		return EncodeDoubleValue(float64(v)), nil
+	case json.Number:
+		return encodeNumber(v)
 	case string:
 		if !utf8.ValidString(v) {
 			return nil, fmt.Errorf("invalid UTF-8 in string: %q", v)
@@ -100,6 +103,21 @@ func EncodeValue(v interface{}) (*Value, error) {
 	}
 
 	return nil, fmt.Errorf("invalid type: %T", v)
+}
+
+// encodeNumber encodes n as an integer, or as a double when it is not one.
+func encodeNumber(n json.Number) (*Value, error) {
+	if i, err := n.Int64(); err == nil {
+		return EncodeIntegerValue(i), nil
+	}
+
+	f, err := n.Float64()
+
+	if err != nil {
+		return nil, fmt.Errorf("invalid number: %w", err)
+	}
+
+	return EncodeDoubleValue(f), nil
 }
 
 func (v *Value) ToInterface() interface{} {
